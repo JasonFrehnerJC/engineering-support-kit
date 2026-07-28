@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "project": {
+    "id": "example-project",
+    "name": "Example Project",
+    "repository_root": ".."
+  },
+  "sources": {
+    "orientation": ["AGENTS.md"],
+    "architecture": ["docs/architecture.md"],
+    "ownership": ["docs/ownership.md"],
+    "current_state": [],
+    "active_work": [],
+    "open_questions": [],
+    "build_and_test": ["docs/build-and-test.md"],
+    "constraints": []
+  },
+  "ownership_rules": [
+    {
+      "owner": "widgets",
+      "path_prefixes": ["src/widgets", "tests/widgets"],
+      "contains": ["widget"],
+      "sources": ["docs/ownership.md", "docs/architecture.md"]
+    }
+  ],
+  "search": {
+    "code_roots": ["src", "tests"],
+    "documentation_roots": ["docs"],
+    "exclude": [".git", "bin", "obj", "build", "dist"]
+  },
+  "actions": {
+    "build": [
+      {
+        "id": "default",
+        "description": "Build the project",
+        "command": "replace-with-project-owned-command"
+      }
+    ],
+    "test": [],
+    "validate": []
+  },
+  "boundaries": {
+    "private_paths": [],
+    "generated_paths": [],
+    "prohibited_paths": []
+  },
+  "adapters": {
+    "codex": {
+      "enabled": true,
+      "skills": ["repository-orientation"]
+    },
+    "claude": {
+      "enabled": true,
+      "skills": []
+    },
+    "gemini": {
+      "enabled": true,
+      "skills": []
+    },
+    "jetbrains": {
+      "enabled": true,
+      "skills": []
+    },
+    "shell": {
+      "enabled": true,
+      "skills": []
+    }
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/engineering-support-kit/project.schema.json",
+  "title": "Engineering Support Kit Project Contract",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "project",
+    "sources",
+    "ownership_rules",
+    "search",
+    "actions",
+    "boundaries",
+    "adapters"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "project": {
+      "type": "object",
+      "required": ["id", "name", "repository_root"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "name": {"type": "string", "minLength": 1},
+        "repository_root": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "sources": {
+      "type": "object",
+      "required": [
+        "orientation",
+        "architecture",
+        "ownership",
+        "current_state",
+        "active_work",
+        "open_questions",
+        "build_and_test",
+        "constraints"
+      ],
+      "additionalProperties": {
+        "type": "array",
+        "items": {"type": "string"}
+      }
+    },
+    "ownership_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["owner", "path_prefixes", "contains", "sources"],
+        "properties": {
+          "owner": {"type": "string", "minLength": 1},
+          "path_prefixes": {"type": "array", "items": {"type": "string"}},
+          "contains": {"type": "array", "items": {"type": "string"}},
+          "sources": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      }
+    },
+    "search": {
+      "type": "object",
+      "required": ["code_roots", "documentation_roots", "exclude"],
+      "properties": {
+        "code_roots": {"type": "array", "items": {"type": "string"}},
+        "documentation_roots": {"type": "array", "items": {"type": "string"}},
+        "exclude": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "actions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "description", "command"],
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "description": {"type": "string"},
+            "command": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "boundaries": {
+      "type": "object",
+      "required": ["private_paths", "generated_paths", "prohibited_paths"],
+      "properties": {
+        "private_paths": {"type": "array", "items": {"type": "string"}},
+        "generated_paths": {"type": "array", "items": {"type": "string"}},
+        "prohibited_paths": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": false
+    },
+    "adapters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "skills": {"type": "array", "items": {"type": "string"}},
+          "install_path": {"type": "string"}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": false
+}
+

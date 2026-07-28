@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "capabilities": [
+    {
+      "id": "project.validate",
+      "kind": "deterministic",
+      "implementation": "scripts/support_kit/commands.py",
+      "human_judgment": "Whether the declared sources are correct and sufficient."
+    },
+    {
+      "id": "route.resolve",
+      "kind": "deterministic",
+      "implementation": "scripts/support_kit/commands.py",
+      "human_judgment": "Whether the ranked route matches engineering intent."
+    },
+    {
+      "id": "owner.lookup",
+      "kind": "deterministic",
+      "implementation": "scripts/support_kit/commands.py",
+      "human_judgment": "Final ownership when configured rules overlap."
+    },
+    {
+      "id": "seam.locate",
+      "kind": "deterministic",
+      "implementation": "scripts/support_kit/commands.py",
+      "human_judgment": "Runtime relevance and semantic meaning of textual matches."
+    },
+    {
+      "id": "routes.validate",
+      "kind": "deterministic",
+      "implementation": "scripts/support_kit/commands.py",
+      "human_judgment": "Whether a change requires documentation or policy updates."
+    },
+    {
+      "id": "repository-orientation",
+      "kind": "skill",
+      "canonical": "skills/repository-orientation/SKILL.md",
+      "human_judgment": "Task scope, engineering decisions, and approval boundaries."
+    },
+    {
+      "id": "skills.check",
+      "kind": "deterministic",
+      "implementation": "scripts/support_kit/skills.py",
+      "human_judgment": "Whether the target client should consume the skill."
+    },
+    {
+      "id": "skills.install",
+      "kind": "explicit-write",
+      "implementation": "scripts/support_kit/skills.py",
+      "human_judgment": "Approval of the client and install destination."
+    }
+  ]
+}
+
