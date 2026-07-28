@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "project": {
+    "id": "minimal-project",
+    "name": "Minimal Project",
+    "repository_root": ".."
+  },
+  "sources": {
+    "orientation": ["AGENTS.md"],
+    "architecture": ["docs/architecture.md"],
+    "ownership": ["docs/ownership.md"],
+    "current_state": [],
+    "active_work": [],
+    "open_questions": [],
+    "build_and_test": ["docs/build-and-test.md"],
+    "constraints": []
+  },
+  "ownership_rules": [
+    {
+      "owner": "widgets",
+      "path_prefixes": ["src/widgets", "tests/widgets"],
+      "contains": ["widget"],
+      "sources": ["docs/ownership.md", "docs/architecture.md"]
+    }
+  ],
+  "search": {
+    "code_roots": ["src", "tests"],
+    "documentation_roots": ["docs", "private", "generated"],
+    "exclude": [".git", "bin", "obj"]
+  },
+  "actions": {
+    "build": [
+      {
+        "id": "default",
+        "description": "Compile fixture sources",
+        "command": "python3 -m compileall src"
+      }
+    ],
+    "test": [
+      {
+        "id": "unit",
+        "description": "Run fixture tests",
+        "command": "python3 -m unittest discover"
+      }
+    ],
+    "validate": []
+  },
+  "boundaries": {
+    "private_paths": ["private"],
+    "generated_paths": ["generated"],
+    "prohibited_paths": ["secrets"]
+  },
+  "adapters": {
+    "codex": {
+      "enabled": true,
+      "skills": ["repository-orientation"]
+    },
+    "claude": {
+      "enabled": true,
+      "skills": []
+    },
+    "gemini": {
+      "enabled": true,
+      "skills": []
+    },
+    "jetbrains": {
+      "enabled": true,
+      "skills": []
+    },
+    "shell": {
+      "enabled": true,
+      "skills": []
+    }
+  }
+}
+
