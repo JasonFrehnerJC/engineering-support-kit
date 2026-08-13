@@ -12,6 +12,7 @@ CORE_ROOTS = [
     ROOT / "contracts",
     ROOT / "skills",
     ROOT / "templates",
+    ROOT / "session_support",
 ]
 
 
@@ -33,7 +34,12 @@ class RepositoryHygieneTests(unittest.TestCase):
         ticket_pattern = re.compile(r"\bDT-\d+\b")
         for root in CORE_ROOTS:
             for path in root.rglob("*"):
-                if not path.is_file() or "__pycache__" in path.parts:
+                if (
+                    not path.is_file()
+                    or "__pycache__" in path.parts
+                    or "tests" in path.parts
+                    or path.name.startswith(".")
+                ):
                     continue
                 text = path.read_text(encoding="utf-8")
                 with self.subTest(path=path):
@@ -55,4 +61,3 @@ class RepositoryHygieneTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

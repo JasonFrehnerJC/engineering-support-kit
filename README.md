@@ -17,6 +17,8 @@ constraints, or current state.
 - one canonical repository-orientation skill;
 - copy-with-provenance skill installation and drift detection;
 - adapters for Codex, Claude, Gemini, JetBrains, and shell;
+- portable local session monitoring, history, support reports, and split advice
+  for Codex, Claude Code, Gemini CLI, and Junie;
 - fixture repositories and standard-library tests.
 
 Persistent agents, MCP servers, external-service integrations, local-model
@@ -52,6 +54,9 @@ python3 tools/engineering-support-kit/scripts/support-kit \
 See [docs/integration.md](docs/integration.md) for setup, adapters, version
 updates, and rollback.
 
+Session support is documented in
+[session_support/README.md](session_support/README.md).
+
 ## Authority
 
 - Shared capability contracts and implementations are authoritative here.
@@ -63,4 +68,3 @@ updates, and rollback.
 
 No license has been selected. All rights remain reserved until the repository
 owner adds an explicit license.
-

@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "exported_at": "2026-08-12",
+  "source_repository": "private project tooling source",
+  "source_revision": "ba5370d49cd91bd6411e61d08b903c717cd3fdfe",
+  "source_note": "Codex and Claude generalization was exported from the working tree; Gemini and Junie adapters were added in the canonical package from locally observed sanitized schemas.",
+  "canonical_repository": "engineering-support-kit",
+  "privacy": "No prompts, session files, generated reports, absolute source paths, or project policy are included."
+}

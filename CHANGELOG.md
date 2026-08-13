@@ -6,4 +6,17 @@
 - Added the project contract schema and shipped-capability registry.
 - Added deterministic project, route, owner, seam, and skill commands.
 - Added Codex, Claude, Gemini, JetBrains, shell adapters, fixtures, and tests.
-
+- Added dependency-free Codex/Claude session monitoring, sanitized history,
+  aggregate support reporting, split advice, project configuration, and
+  deterministic adapter fixtures.
+- Added Gemini CLI and Junie session-source adapters with explicit capability
+  gaps for telemetry their local artifacts do not expose.
+- Derived project labels from Git when configuration omits one and added a
+  sanitized repository label to every recent-session summary.
+- Added dashboard cache/helper summaries, category cost breakdowns, sanitized
+  turn diagnostics, Codex duration/TTFT, and current/latest-30/all report
+  generation in JSON or Markdown.
+- Added explicit sensitive-content viewing/reporting for prompts, responses,
+  commands, and paths, plus session-aware and timestamped report filenames.
+- Added dashboard drill-down from sanitized diagnostics and category costs into
+  turns, plus hover details and turn selection on chart points and bars.

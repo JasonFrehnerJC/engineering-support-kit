@@ -48,7 +48,30 @@
       "kind": "explicit-write",
       "implementation": "scripts/support_kit/skills.py",
       "human_judgment": "Approval of the client and install destination."
+    },
+    {
+      "id": "session.monitor",
+      "kind": "deterministic-local-service",
+      "implementation": "session_support/session-support",
+      "human_judgment": "Project configuration, warning policy, and whether a session should be split."
+    },
+    {
+      "id": "session.history",
+      "kind": "deterministic",
+      "implementation": "session_support/session-support",
+      "human_judgment": "Interpretation of sanitized session trends."
+    },
+    {
+      "id": "session.report",
+      "kind": "deterministic",
+      "implementation": "session_support/session-support",
+      "human_judgment": "Whether aggregate telemetry warrants workflow changes."
+    },
+    {
+      "id": "session.split",
+      "kind": "advisory",
+      "implementation": "session_support/session-support",
+      "human_judgment": "Final continuation or split decision."
     }
   ]
 }
-

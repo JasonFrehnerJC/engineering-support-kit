@@ -90,6 +90,41 @@ skills.
 5. Review generated diffs and human-decision boundaries.
 6. Commit the submodule pointer separately from project configuration changes.
 
+## Session Support
+
+Copy and edit the example configuration, then select an adapter explicitly when
+the project default is not sufficient:
+
+```bash
+cp tools/engineering-support-kit/session_support/project.example.json \
+  .engineering-support-kit/session-monitor.json
+python3 tools/engineering-support-kit/session_support/session-support \
+  --project-config .engineering-support-kit/session-monitor.json \
+  --agent codex monitor start
+```
+
+The same entry point supports `history`, `report`, and `split`. Keep the state
+root local and ignored. Do not commit generated reports or session JSONL files.
+
+Supported `--agent` values are `codex`, `claude`, `gemini`, and `junie`.
+Gemini project discovery uses `.project_root` markers under `~/.gemini/tmp`;
+Junie defaults to `~/.junie/sessions`. Configure `sessions_root` explicitly
+when a client or IDE version stores artifacts elsewhere.
+
+`labels.project` is optional. An omitted value derives from the current Git
+repository. Recent-session results include only the repository basename,
+derived from source metadata or project markers; absolute paths remain private.
+
+Generate support reports with `report --scope current|last-30|all`. JSON is the
+default; use `--format markdown` and `--output <path>` for a durable report.
+The dashboard exposes the same scopes as local Markdown downloads.
+
+Add `--include-content` only when prompts, responses, commands, and paths are
+required. This option is intentionally Markdown-only and writes a visible
+sensitive-content warning. The dashboard requires a matching explicit checkbox.
+Current-session report names use the session ID and start timestamp; batch
+reports use the scope and generation timestamp.
+
 ## Rollback
 
 Revert the submodule pointer to the prior validated commit. Do not automatically
@@ -107,4 +142,3 @@ GENERATED — DO NOT EDIT — source=<...> version=<...>
 
 Generated output is not authoritative input unless the project contract
 explicitly opts in.
-
