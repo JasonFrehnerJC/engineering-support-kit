@@ -245,7 +245,23 @@ def extract_user_text(payload: dict) -> str:
     return "\n".join(chunks).strip()
 
 
-def classify_turn(user_message: str, last_agent_message: str, tool_calls: int, category_config: dict) -> str:
+def classify_turn(
+    user_message: str,
+    last_agent_message: str,
+    tool_calls: int,
+    category_config: dict,
+    previous_category: str | None = None,
+) -> str:
+    if category_config.get("match_user_message_first") and user_message.strip():
+        # Long agent summaries mention many categories; let the request decide first.
+        fallback = str(category_config.get("fallback_category") or "other")
+        user_only = {**category_config, "match_user_message_first": False, "continuation_inheritance": None}
+        category = classify_turn(user_message, "", tool_calls, user_only)
+        if category != fallback:
+            return category
+        category_config = {**category_config, "match_user_message_first": False}
+        if _inherits_previous(user_message, category_config, previous_category):
+            return str(previous_category).strip()
     text = f"{user_message}\n{last_agent_message}".lower()
     for rule in category_config.get("categories", []):
         include = [item.lower() for item in rule.get("include", [])]
@@ -262,7 +278,24 @@ def classify_turn(user_message: str, last_agent_message: str, tool_calls: int, c
         if exclude and any(item in text for item in exclude):
             continue
         return str(rule.get("name") or "other")
-    return str(category_config.get("fallback_category") or "other")
+    fallback = str(category_config.get("fallback_category") or "other")
+    if _inherits_previous(user_message, category_config, previous_category):
+        return str(previous_category).strip()
+    return fallback
+
+
+def _inherits_previous(user_message: str, category_config: dict, previous_category: str | None) -> bool:
+    fallback = str(category_config.get("fallback_category") or "other")
+    continuation = category_config.get("continuation_inheritance")
+    if not isinstance(continuation, dict) or not continuation.get("enabled"):
+        return False
+    try:
+        max_words = max(1, int(continuation.get("max_user_words") or 10))
+    except (TypeError, ValueError):
+        max_words = 10
+    previous = str(previous_category or "").strip()
+    user_words = user_message.split()
+    return bool(user_words and len(user_words) <= max_words and previous and previous != fallback)
 
 
 def _turn_text(turn: "TurnSummary") -> str:
@@ -446,7 +479,13 @@ def parse_rollout(path: Path, category_config: dict) -> SessionSummary:
                         turn_index=turn_counter,
                         user_message=user_message,
                         last_agent_message=last_agent_message,
-                        category=classify_turn(user_message, last_agent_message, current_turn_tool_calls, category_config),
+                        category=classify_turn(
+                            user_message,
+                            last_agent_message,
+                            current_turn_tool_calls,
+                            category_config,
+                            turns[-1].category if turns else None,
+                        ),
                         tool_call_count=current_turn_tool_calls,
                         helper_invocations=tuple(current_turn_helper_invocations),
                     )

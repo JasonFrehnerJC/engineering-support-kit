@@ -32,5 +32,10 @@
       "min_tool_calls": 8
     }
   ],
+  "continuation_inheritance": {
+    "enabled": true,
+    "max_user_words": 10
+  },
+  "match_user_message_first": false,
   "fallback_category": "other"
 }

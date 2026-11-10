@@ -17,6 +17,17 @@
     "phases": 3,
     "context_ratio": 0.75
   },
+  "semantic_policy": {
+    "owner_patterns": ["(?im)^\\s*(?:owner|system)\\s*:\\s*([^\\n]+)$"],
+    "deliverable_patterns": [
+      "(?im)^\\s*(?:goal|deliverable|task|ticket)\\s*:\\s*([^\\n]+)$",
+      "\\b[A-Z][A-Z0-9]+-\\d+\\b"
+    ],
+    "branch_patterns": [
+      "\\bgit\\s+(?:switch|checkout)\\s+(?:-c\\s+)?([^\\s;&|]+)",
+      "\\bgit\\s+worktree\\s+(?:add|move|remove)\\s+([^\\s;&|]+)"
+    ]
+  },
   "state_root": "${HOME}/.engineering-session-monitor",
   "labels": {},
   "continuation": {

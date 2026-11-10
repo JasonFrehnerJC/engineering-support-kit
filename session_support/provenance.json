@@ -1,9 +1,10 @@
 {
   "schema_version": 1,
-  "exported_at": "2026-08-12",
+  "exported_at": "2026-11-10",
   "source_repository": "private project tooling source",
-  "source_revision": "ba5370d49cd91bd6411e61d08b903c717cd3fdfe",
-  "source_note": "Codex and Claude generalization was exported from the working tree; Gemini and Junie adapters were added in the canonical package from locally observed sanitized schemas.",
+  "source_revision": "2026-10-07 working-tree export plus 2026-11-10 user-message-first classification",
+  "source_note": "Adds per-session Markdown reports, semantic split policy, bounded short-continuation category inheritance, and opt-in user-message-first category matching. Gemini and Junie adapters remain from the canonical package.",
   "canonical_repository": "engineering-support-kit",
+  "update_policy": "Replace package-owned files from a reviewed engineering-support-kit revision; preserve consumer configuration and local state.",
   "privacy": "No prompts, session files, generated reports, absolute source paths, or project policy are included."
 }

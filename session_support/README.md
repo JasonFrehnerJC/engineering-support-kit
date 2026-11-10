@@ -26,7 +26,16 @@ python3 session_support/session-support report --scope current --format markdown
 python3 session_support/session-support report --scope last-30 --format markdown --output recent.md
 python3 session_support/session-support report --scope all --format json --output all.json
 python3 session_support/session-support report --scope current --format markdown --include-content --output reports/
+python3 session_support/session-support report --scope last-30 --format markdown --per-session --output reports/
 ```
+
+`--per-session` writes the normal aggregate Markdown report plus one Markdown
+report for each session selected by the scope. It requires an output directory
+and is intentionally unavailable for JSON, where the aggregate document already
+contains structured per-session records. Per-session Markdown includes token
+composition, tool-first compliance, category costs, turn trends, highest-cost
+turns, and timing/cache problem areas. Prompts and responses remain excluded
+unless `--include-content` is explicitly requested.
 
 The dashboard offers the same three Markdown downloads. It also shows average
 cache ratio, helper invocation details, category token cost, highest-cost turn
@@ -56,6 +65,18 @@ Copy `project.example.json` into the consuming repository, then configure its
 agent roots, category rules, helper prefixes, warning thresholds, local state
 root, labels, and continuation defaults. Paths may use `${HOME}` and paths
 relative to the project-config file.
+
+Warning severity uses semantic owner, deliverable/task, and branch/worktree
+evidence. Turn count, context use, and helper coverage remain informational;
+category and phase accumulation remain advisory. Category rules may enable
+bounded inheritance for short unmatched follow-ups so terse continuation turns
+retain the preceding workflow category.
+
+Set `"match_user_message_first": true` in the category rules to classify each
+turn from the user's request alone first. The agent's final message is
+consulted only when the request matches no rule and short-follow-up
+inheritance does not apply. This keeps long agent summaries, which tend to mention docs,
+review, or findings, from deciding the category. The setting is off by default.
 
 The project label is optional. When omitted, the monitor derives the current
 Git repository name. For selected and recent sessions, source metadata takes
