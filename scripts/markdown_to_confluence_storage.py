@@ -303,6 +303,37 @@ def _configure_miro_macro(
     )
 
 
+MIRO_EMBED_ANCHOR_RE = re.compile(
+    r'<a\b[^>]*\bhref="https://miro\.com/app/board/([^/?"]+)[^"]*"[^>]*\bdata-card-appearance="embed"[^>]*>'
+)
+
+
+def _miro_embed_anchor(url: str, board_id: str, existing_storage: str | None) -> str:
+    """Emit the editor's embed-card anchor, which renders as a board after publishing.
+
+    Confluence accepts ``<ac:link ac:card-appearance="embed"><ri:url/></ac:link>``
+    through the API, but a published page shows it as a link rather than an
+    embedded board. Layout and width come from an existing embed of the same
+    board when one exists.
+    """
+    layout, width = "center", "100.00"
+    for match in MIRO_EMBED_ANCHOR_RE.finditer(existing_storage or ""):
+        if html.unescape(match.group(1)) != board_id:
+            continue
+        tag = match.group(0)
+        layout_match = re.search(r'\bdata-layout="([^"]+)"', tag)
+        width_match = re.search(r'\bdata-width="([^"]+)"', tag)
+        layout = layout_match.group(1) if layout_match else layout
+        width = width_match.group(1) if width_match else width
+        break
+    escaped = html.escape(url, quote=True)
+    return (
+        f'<a href="{escaped}" data-layout="{html.escape(layout, quote=True)}" '
+        f'data-width="{html.escape(width, quote=True)}" data-card-appearance="embed">'
+        f"{escaped}</a>"
+    )
+
+
 def _miro_directive(attributes: dict[str, str], existing_storage: str | None) -> str:
     # The sync fingerprint is repository metadata. Only the widget settings render.
     unknown = set(attributes) - {"boardid", "view", "focuswidget", "focusmode", "sourcesha256"}
@@ -339,9 +370,7 @@ def _miro_directive(attributes: dict[str, str], existing_storage: str | None) ->
         url, view=view, focus_widget=focus_widget, focus_mode=False
     )
     return (
-        '<p><ac:link ac:card-appearance="embed">'
-        f'<ri:url ri:value="{html.escape(url, quote=True)}" />'
-        "</ac:link></p>"
+        _miro_embed_anchor(url, board_id, existing_storage)
     )
 
 
@@ -450,11 +479,7 @@ def _embed_miro_links(body: str, existing_storage: str | None) -> str:
         preserved = existing.get(board_id)
         if preserved:
             return preserved
-        return (
-            '<p><ac:link ac:card-appearance="embed">'
-            f'<ri:url ri:value="{html.escape(url, quote=True)}" />'
-            "</ac:link></p>"
-        )
+        return _miro_embed_anchor(url, board_id, existing_storage)
 
     return MIRO_LINK_RE.sub(replace, body)
 

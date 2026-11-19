@@ -38,6 +38,34 @@ class StorageRendererTests(unittest.TestCase):
 
 
 class StorageValidationTests(unittest.TestCase):
+    def test_miro_directive_renders_embed_card_anchor(self) -> None:
+        source = '<!-- confluence:miro: boardId="uXjNew=" view:diagram focusWidget="42" focusMode:true -->\n'
+        result = render_storage(source)
+        self.assertIn(
+            '<a href="https://miro.com/app/board/uXjNew=/?focusWidget=42" data-layout="center" '
+            'data-width="100.00" data-card-appearance="embed">'
+            "https://miro.com/app/board/uXjNew=/?focusWidget=42</a>",
+            result,
+        )
+        self.assertNotIn("ac:card-appearance", result)
+        self.assertNotIn("<ri:url", result)
+        validate_storage(result)
+
+    def test_standalone_miro_link_renders_embed_card_anchor(self) -> None:
+        result = render_storage("[Board](https://miro.com/app/board/uXjNew=/?share_link_id=1)\n")
+        self.assertIn('data-card-appearance="embed"', result)
+        self.assertNotIn("<ac:link", result)
+
+    def test_miro_embed_keeps_existing_layout_and_width(self) -> None:
+        existing = (
+            '<a href="https://miro.com/app/board/uXjNew=/?focusWidget=1" data-layout="wide" '
+            'data-width="80.50" data-card-appearance="embed">x</a>'
+        )
+        source = '<!-- confluence:miro: boardId="uXjNew=" view:diagram focusWidget="42" -->\n'
+        result = render_storage(source, existing_storage=existing)
+        self.assertIn('data-layout="wide" data-width="80.50" data-card-appearance="embed"', result)
+        self.assertIn("focusWidget=42", result)
+
     def test_rejects_invalid_xml_without_markdown(self) -> None:
         with self.assertRaisesRegex(ConversionError, "not valid XML"):
             validate_storage("<p>Missing end tag")

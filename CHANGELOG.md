@@ -9,6 +9,10 @@
 - Added an optional Rider 2026.2 status-widget plugin that consumes the
   session monitor's verified loopback endpoint, prefers server-sent updates,
   opens the existing dashboard, and records bounded split/continue decisions.
+- Fixed Miro embeds in the Confluence storage renderer: emit the editor's
+  `data-card-appearance="embed"` anchor, which renders as a board after
+  publishing, instead of an `ac:link` Smart Link that published pages show as
+  a link. Existing embed layout and width are preserved.
 - Added dependency-free Codex/Claude session monitoring, sanitized history,
   aggregate support reporting, split advice, project configuration, and
   deterministic adapter fixtures.
