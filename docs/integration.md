@@ -48,6 +48,61 @@ python3 tools/engineering-support-kit/scripts/support-kit \
   routes.validate --base origin/main
 ```
 
+## Offline Confluence Export Converter
+
+Python 3.9 or later can convert local HTML or multipart Confluence exports to
+Markdown. The converter uses the standard library and
+works without a project contract, network connection, or credentials.
+
+```bash
+python3 tools/engineering-support-kit/scripts/convert_confluence_export.py export.doc --check
+python3 tools/engineering-support-kit/scripts/convert_confluence_export.py export.doc
+```
+
+The file-writing form creates a sibling `.md` and, for embedded images, an
+`.assets` directory. Use `--output` to choose the destination, `--stdout` to
+print Markdown, or `--force` to replace the destination. Use `--profile tdd`
+to generate a contents section or `--profile system-doc` to omit the
+conversion note. Remote image links are preserved as text.
+
+A host adapter can pass an ordered sequence of header tuples to
+`main(argv, table_headers=...)` to resolve ambiguous tables. The optional
+`text_only_link_markers` argument accepts URL substrings whose matching links
+should render as labels. Keep those signatures and link rules in the host.
+Select a known kit revision when adopting the
+converter and retain the prior converter route until host command parity and
+rollback have been verified.
+
+## Offline Markdown to Confluence Storage
+
+The optional renderer in `scripts/markdown_to_confluence_storage.py` produces
+Confluence storage XHTML from prepared Markdown. Install
+`scripts/requirements-confluence-storage.txt` in an isolated environment for
+this tool. The kit's core commands still use the standard library.
+
+```python
+# With the kit's scripts directory on the Python import path
+from markdown_to_confluence_storage import render_storage
+
+body = render_storage("# Page title\n\n## Overview\n\nText.")
+```
+
+The renderer supports Confluence macros, formatting directives,
+and preservation of supported native elements from an optional
+`existing_storage` XHTML string. Hosts resolve page IDs, strip their
+page directives and omit regions, and handle draft tracking and publishing.
+The renderer returns XHTML and performs no file or network operations.
+
+## Read-Only Template Heading Layout
+
+With the kit's `scripts` directory on the Python import path, call
+`template_heading_layout.check_heading_layout` with ordered heading text,
+allowed container headings, patterns for direct headings, and optional
+preamble headings. It returns stable issue codes for missing content,
+multiple containers, or a preamble that follows content. The caller reads
+the document, selects the rule, and formats the result. The check uses the
+standard library and performs no file writes.
+
 ## Client Adapters
 
 - Codex: `adapters/codex/AGENTS.fragment.md`
@@ -83,12 +138,36 @@ skills.
 
 ## Pin and Update
 
-1. Pin an exact kit commit.
-2. Review `CHANGELOG.md` and supported schema versions.
-3. Run kit self-tests.
-4. Run project, route, ownership, and skill drift validation.
-5. Review generated diffs and human-decision boundaries.
-6. Commit the submodule pointer separately from project configuration changes.
+Record the consumer's current kit commit and keep it available. Fetch the
+intended upstream ref in the kit repository. Review `VERSION`, `CHANGELOG.md`,
+schema changes, adapter changes, and dependency changes between the previous
+and candidate revisions. Resolve the candidate to a full commit SHA and
+evaluate it in a clean detached worktree. Record uncommitted overlays
+separately when evaluating development snapshots.
+
+From the candidate kit root, run the baseline suites:
+
+```bash
+python3 -B -m unittest discover -s tests -p 'test_*.py'
+python3 -B -m unittest discover -s session_support/tests -p 'test_*.py'
+```
+
+The session HTTP tests need local loopback binding. For Markdown-to-Confluence
+coverage, rerun the core suite in an isolated environment with
+`scripts/requirements-confluence-storage.txt` installed. The renderer tests
+that require Markdown are skipped without it.
+
+Exercise the consumer's normal entry points using the candidate. Check the
+project contract, routes, ownership and skill drift where the consumer uses
+them. For directly imported tools, compare output and failure behavior and
+confirm the candidate implementation was loaded. Keep project values,
+fixtures, undo information, and credentials in their owning project.
+
+For a symlink or mount, point the consumer at the validated worktree and
+verify the resolved SHA. For an existing submodule, switch the clean submodule
+checkout to the validated SHA, verify `git submodule status -- <path>`, and
+record the gitlink separately from consumer configuration changes. Run the
+consumer smoke tests again after selecting the pin.
 
 ## Session Support
 
@@ -127,9 +206,12 @@ reports use the scope and generation timestamp.
 
 ## Rollback
 
-Revert the submodule pointer to the prior validated commit. Do not automatically
-rewrite the project contract or delete installed skills. Run `skills.check`
-after rollback and explicitly reinstall only if needed.
+Repoint a symlink or mount to its previous validated worktree. For a submodule,
+restore the prior gitlink and run `git submodule update --init -- <path>` to
+align the checkout. Verify the prior full SHA and rerun the consumer smoke
+tests. Check installed skill drift with `skills.check` before deciding whether
+to reinstall. The project contract and installed skills have their own update
+and rollback steps.
 
 ## Generated Files
 
