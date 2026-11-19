@@ -1,0 +1,122 @@
+package com.engineeringsupportkit.sessionmonitor;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+final class SessionMonitorClientTest {
+    private static final String TOKEN = "test-instance-token";
+    private static final String SNAPSHOT = """
+        {
+          "contract_version": 4,
+          "session": {"completed_turns": 12},
+          "phase": {"current": "Implementation"},
+          "warning": {"severity": "advisory"},
+          "tokens": {"context": {"used_ratio": 0.625}},
+          "decision": {"value": "continue", "reason": "same_acceptance"}
+        }
+        """;
+
+    @TempDir
+    Path stateRoot;
+
+    private HttpServer server;
+    private final AtomicReference<String> decisionBody = new AtomicReference<>();
+
+    @BeforeEach
+    void startServer() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/health", exchange -> respond(exchange, 200,
+            "{\"service\":\"engineering-session-monitor\",\"instance_token\":\"" + TOKEN + "\"}"));
+        server.createContext("/api/state", exchange -> respond(exchange, 200, SNAPSHOT));
+        server.createContext("/api/events", exchange -> respond(exchange, 200,
+            "event: state\ndata: " + SNAPSHOT.replace("\n", "") + "\n\n",
+            "text/event-stream"));
+        server.createContext("/api/decision", exchange -> {
+            decisionBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(exchange, 200, SNAPSHOT);
+        });
+        server.start();
+        writeState(TOKEN);
+    }
+
+    @AfterEach
+    void stopServer() {
+        server.stop(0);
+    }
+
+    @Test
+    void verifiesServerAndReadsOnlySanitizedSnapshotFields() {
+        SessionMonitorSnapshot snapshot = new SessionMonitorClient(null, stateRoot).fetchSnapshot();
+
+        assertTrue(snapshot.connected());
+        assertEquals(12, snapshot.completedTurns());
+        assertEquals(0.625, snapshot.contextRatio());
+        assertEquals("Implementation", snapshot.phase());
+        assertEquals("advisory", snapshot.warning());
+        assertEquals("continue", snapshot.decision());
+        assertEquals("same_acceptance", snapshot.decisionReason());
+    }
+
+    @Test
+    void consumesServerSentEventSnapshot() throws Exception {
+        AtomicReference<SessionMonitorSnapshot> received = new AtomicReference<>();
+
+        new SessionMonitorClient(null, stateRoot).listen(received::set);
+
+        assertEquals(12, received.get().completedTurns());
+    }
+
+    @Test
+    void postsBoundedDecisionAndClearRequests() throws Exception {
+        SessionMonitorClient client = new SessionMonitorClient(null, stateRoot);
+
+        client.recordDecision("split", "new_deliverable");
+        assertEquals("{\"value\":\"split\",\"reason\":\"new_deliverable\"}", decisionBody.get());
+
+        client.recordDecision("clear", "");
+        assertEquals("{\"value\":\"clear\"}", decisionBody.get());
+    }
+
+    @Test
+    void rejectsStateFileWhenHealthTokenDoesNotMatch() throws IOException {
+        writeState("wrong-token");
+
+        SessionMonitorSnapshot snapshot = new SessionMonitorClient(null, stateRoot).fetchSnapshot();
+
+        assertFalse(snapshot.connected());
+    }
+
+    private void writeState(String token) throws IOException {
+        Files.writeString(
+            stateRoot.resolve("server-codex.json"),
+            "{\"port\":" + server.getAddress().getPort() + ",\"instance_token\":\"" + token + "\"}"
+        );
+    }
+
+    private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+        respond(exchange, status, body, "application/json");
+    }
+
+    private static void respond(HttpExchange exchange, int status, String body, String contentType) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", contentType);
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
+    }
+}

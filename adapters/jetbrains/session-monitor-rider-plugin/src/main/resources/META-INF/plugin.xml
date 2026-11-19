@@ -1,0 +1,18 @@
+<idea-plugin>
+  <id>com.engineeringsupportkit.session-monitor-rider</id>
+  <name>Engineering Session Monitor</name>
+  <vendor>Engineering Support Kit</vendor>
+  <description><![CDATA[
+    Shows the local engineering session monitor in Rider without reading session
+    transcripts or rollout files. The plugin consumes the monitor's sanitized
+    loopback API and opens the existing dashboard for full controls.
+  ]]></description>
+
+  <depends>com.intellij.modules.platform</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <statusBarWidgetFactory
+        id="EngineeringSessionMonitor"
+        implementation="com.engineeringsupportkit.sessionmonitor.SessionMonitorWidgetFactory" />
+  </extensions>
+</idea-plugin>

@@ -8,6 +8,7 @@ canonical workflow used by other clients:
 3. Open only the returned project-owned sources needed for the task.
 4. Follow `docs/engineering-workflow.md`.
 
-v0.1 provides this instruction boundary only. It does not install an IDE plugin
-or depend on JetBrains APIs.
-
+The instruction adapter remains dependency-free. The optional private/local
+Rider plugin lives in `session-monitor-rider-plugin/` and consumes only the
+session monitor's sanitized loopback contract. Its build and JetBrains API
+dependencies stay isolated from the shared core and instruction adapter.

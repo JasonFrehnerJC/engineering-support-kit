@@ -6,6 +6,9 @@
 - Added the project contract schema and shipped-capability registry.
 - Added deterministic project, route, owner, seam, and skill commands.
 - Added Codex, Claude, Gemini, JetBrains, shell adapters, fixtures, and tests.
+- Added an optional Rider 2026.2 status-widget plugin that consumes the
+  session monitor's verified loopback endpoint, prefers server-sent updates,
+  opens the existing dashboard, and records bounded split/continue decisions.
 - Added dependency-free Codex/Claude session monitoring, sanitized history,
   aggregate support reporting, split advice, project configuration, and
   deterministic adapter fixtures.
