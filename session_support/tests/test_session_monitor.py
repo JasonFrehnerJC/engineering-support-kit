@@ -187,7 +187,7 @@ class SessionMonitorTests(unittest.TestCase):
         self.assertEqual([phase["name"] for phase in phases], ["Implementation"])
         self.assertEqual(phases[0]["end_turn"], 3)
 
-    def test_phase_transition_and_split_warning_are_actionable(self) -> None:
+    def test_phase_transition_without_semantic_drift_is_advisory(self) -> None:
         turns = []
         turns.extend({"category": "review", "helper_invocations": []} for _ in range(7))
         turns.extend({"category": "implementation", "helper_invocations": []} for _ in range(7))
@@ -196,9 +196,69 @@ class SessionMonitorTests(unittest.TestCase):
 
         warning = mod.warning_state(turns, phases, None)
 
-        self.assertEqual(warning["severity"], "split")
+        self.assertEqual(warning["severity"], "advisory")
         self.assertIn("review transitioned into implementation", warning["triggered_rules"])
         self.assertTrue(warning["recommended_action"])
+
+    def test_distinct_owner_seams_trigger_split_warning(self) -> None:
+        turns = [
+            {"category": "planning", "user_message": "Owner: Checkout", "commands": []},
+            {"category": "implementation", "user_message": "Owner: PrizeSystem", "commands": []},
+        ]
+
+        warning = mod.warning_state(turns, mod.infer_phase_history(turns), None)
+
+        self.assertEqual(warning["severity"], "split")
+        self.assertIn("2 distinct owner seams detected", warning["split_evidence"])
+
+    def test_short_unmatched_follow_up_inherits_previous_category(self) -> None:
+        config = mod.load_category_config(mod.DEFAULT_CATEGORY_CONFIG)
+
+        category = mod.classify_turn(
+            "yes, continue with that",
+            "Ready.",
+            0,
+            config,
+            "implementation",
+        )
+
+        self.assertEqual(category, "implementation")
+
+    def test_user_message_first_ignores_category_words_in_agent_summary(self) -> None:
+        config = mod.load_category_config(mod.DEFAULT_CATEGORY_CONFIG)
+        summary = "Updated the docs; review findings: none."
+
+        self.assertEqual(mod.classify_turn("Build the wrapper", summary, 30, config), "review")
+        self.assertEqual(
+            mod.classify_turn("Build the wrapper", summary, 30, {**config, "match_user_message_first": True}),
+            "implementation",
+        )
+
+    def test_user_message_first_inherits_before_matching_agent_summary(self) -> None:
+        config = {
+            **mod.load_category_config(mod.DEFAULT_CATEGORY_CONFIG),
+            "match_user_message_first": True,
+        }
+
+        self.assertEqual(
+            mod.classify_turn("do those now", "No findings remain.", 3, config, "implementation"),
+            "implementation",
+        )
+        self.assertEqual(mod.classify_turn("do those now", "No findings remain.", 3, config), "review")
+
+    def test_parser_applies_user_message_first_from_category_config(self) -> None:
+        self.append_turn("Build the compile wrapper", "Done. Review findings: none; docs updated.")
+        self.append_turn("ok", "Updated the docs.")
+        config = mod.load_category_config(mod.DEFAULT_CATEGORY_CONFIG)
+
+        default_turns = mod.IncrementalRolloutParser(self.rollout, config).update().turns
+        request_turns = mod.IncrementalRolloutParser(
+            self.rollout,
+            {**config, "match_user_message_first": True},
+        ).update().turns
+
+        self.assertEqual([turn["category"] for turn in default_turns], ["review", "doc-maintenance"])
+        self.assertEqual([turn["category"] for turn in request_turns], ["implementation", "implementation"])
 
     def test_child_rollouts_are_grouped_under_primary(self) -> None:
         child = self.root / "rollout-child.jsonl"
@@ -293,7 +353,7 @@ class SessionMonitorTests(unittest.TestCase):
         reset = monitor.snapshot()
 
         self.assertTrue(overridden["warning"]["thresholds_overridden"])
-        self.assertEqual(overridden["warning"]["severity"], "advisory")
+        self.assertEqual(overridden["warning"]["severity"], "healthy")
         self.assertIn("1+ completed turns", overridden["warning"]["triggered_rules"])
         self.assertFalse(reset["warning"]["thresholds_overridden"])
         self.assertEqual(reset["warning"]["thresholds"], mod.DEFAULT_THRESHOLDS)
@@ -432,6 +492,53 @@ class SessionMonitorTests(unittest.TestCase):
         self.assertEqual(content["turns"][0]["commands"], ["bash tools/helpers/check.sh"])
         self.assertEqual(content["turns"][0]["tool_calls"][0]["name"], "function_call")
         self.assertIn("tools/helpers/check.sh", content["turns"][0]["tool_calls"][0]["arguments"])
+
+    def test_generated_session_reports_write_one_report_per_selected_session(self) -> None:
+        self.append_turn(
+            "first session",
+            "first response",
+            ["bash tools/helpers/check.sh"],
+        )
+        self.append_token_count(100)
+        secondary = self.root / "rollout-secondary.jsonl"
+        secondary.write_text("\n".join([
+            json.dumps({
+                "type": "session_meta",
+                "payload": {
+                    "id": "secondary",
+                    "timestamp": "2026-07-25T12:00:00Z",
+                    "source": "cli",
+                },
+            }),
+            json.dumps({"type": "event_msg", "payload": {"type": "task_started"}}),
+            json.dumps({"type": "event_msg", "payload": {"type": "task_complete"}}),
+        ]) + "\n", encoding="utf-8")
+
+        reports = self.monitor().generated_session_reports("all")
+
+        self.assertEqual(2, len(reports))
+        self.assertEqual(2, len({report["filename"] for report in reports}))
+        self.assertTrue(all(report["scope"] == "current" for report in reports))
+        self.assertTrue(all(report["filename"].endswith(".md") for report in reports))
+        self.assertTrue(all("## Tool-First Compliance" in report["content"] for report in reports))
+        self.assertTrue(all("## Category Breakdown" in report["content"] for report in reports))
+        self.assertTrue(all("## Turn Trend" in report["content"] for report in reports))
+        self.assertTrue(all("## Problem Areas" in report["content"] for report in reports))
+        self.assertTrue(all("first session" not in report["content"] for report in reports))
+
+        sensitive_reports = self.monitor().generated_session_reports("all", include_content=True)
+
+        self.assertTrue(any("first session" in report["content"] for report in sensitive_reports))
+        primary_sensitive = next(
+            report for report in sensitive_reports if "first session" in report["content"]
+        )
+        self.assertIn("## Sensitive Turn Content", primary_sensitive["content"])
+        self.assertIn("first response", primary_sensitive["content"])
+        self.assertIn("bash tools/helpers/check.sh", primary_sensitive["content"])
+        self.assertIn("**Tool calls**", primary_sensitive["content"])
+        self.assertIn("tools/helpers/check.sh", primary_sensitive["content"])
+        self.assertIn("**Paths**", primary_sensitive["content"])
+        self.assertTrue(all(report["filename"].endswith("-sensitive.md") for report in sensitive_reports))
 
     def test_codex_turn_duration_and_ttft_use_event_timestamps(self) -> None:
         self.write_event({"type": "event_msg", "timestamp": "2026-08-12T12:00:00Z", "payload": {"type": "task_started"}})

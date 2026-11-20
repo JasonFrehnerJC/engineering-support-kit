@@ -27,3 +27,9 @@
   commands, and paths, plus session-aware and timestamped report filenames.
 - Added dashboard drill-down from sanitized diagnostics and category costs into
   turns, plus hover details and turn selection on chart points and bars.
+- Added per-session Markdown reports (`report --per-session`), semantic
+  owner/deliverable/branch split evidence, and opt-in inheritance of the
+  previous category for short unmatched follow-up turns.
+- Added the opt-in `match_user_message_first` category setting, which
+  classifies a turn from the user's request before considering the agent's
+  final message, so long summaries no longer decide the category.

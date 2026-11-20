@@ -43,7 +43,7 @@ from session_workflow_support import (  # noqa: E402
 )
 
 CONTRACT_VERSION = 4
-PARSER_STATE_VERSION = 9
+PARSER_STATE_VERSION = 10
 STATE_ROOT = Path(os.environ.get("SESSION_MONITOR_STATE_ROOT", Path.home() / ".codex" / "session-monitor"))
 SERVER_STATE_PATH = STATE_ROOT / "server.json"
 SERVER_LOG_PATH = STATE_ROOT / "server.log"
@@ -65,6 +65,17 @@ DEFAULT_THRESHOLDS = {
     "helper_min_turns": 8,
     "phases": 3,
     "context_ratio": 0.75,
+}
+DEFAULT_SEMANTIC_POLICY = {
+    "owner_patterns": [r"(?im)^\s*(?:owner|system)\s*:\s*([^\n]+)$"],
+    "deliverable_patterns": [
+        r"(?im)^\s*(?:goal|deliverable|task|ticket)\s*:\s*([^\n]+)$",
+        r"\b[A-Z][A-Z0-9]+-\d+\b",
+    ],
+    "branch_patterns": [
+        r"\bgit\s+(?:switch|checkout)\s+(?:-c\s+)?([^\s;&|]+)",
+        r"\bgit\s+worktree\s+(?:add|move|remove)\s+([^\s;&|]+)",
+    ],
 }
 DEFAULT_PROJECT_CONFIG = TOOLS_ROOT / "project.example.json"
 
@@ -163,6 +174,37 @@ def parse_timestamp(value: object) -> datetime | None:
         return parse_iso_timestamp(str(value))
     except SystemExit:
         return None
+
+
+def report_number(value: object) -> str:
+    return f"{int(value):,}" if value is not None else "unavailable"
+
+
+def report_percent(value: object) -> str:
+    return f"{float(value) * 100:.1f}%" if value is not None else "unavailable"
+
+
+def report_clip(value: object, limit: int = 96) -> str:
+    text = " ".join(str(value or "").strip().split()).replace("|", "\\|")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def report_table(headers: list[str], rows: list[list[str]]) -> list[str]:
+    return [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---" for _ in headers) + " |",
+        *["| " + " | ".join(row) + " |" for row in rows],
+    ]
+
+
+def report_date(value: object, fallback: object = None) -> str:
+    parsed = parse_timestamp(value) or parse_timestamp(fallback)
+    return parsed.strftime("%Y-%m-%d") if parsed else "unknown"
+
+
+def report_timestamp(value: object) -> str:
+    parsed = parse_timestamp(value)
+    return parsed.strftime("%Y-%m-%d %H:%M UTC") if parsed else "unknown"
 
 
 @dataclass
@@ -298,6 +340,7 @@ class IncrementalRolloutParser:
                     agent_message,
                     self.state.current_tool_calls,
                     self.category_config,
+                    str(self.state.turns[-1].get("category")) if self.state.turns else None,
                 ),
                 tool_call_count=self.state.current_tool_calls,
                 helper_invocations=tuple(self.state.current_helpers),
@@ -317,6 +360,7 @@ class IncrementalRolloutParser:
             completed = parse_timestamp(event_timestamp)
             turn_payload["duration_ms"] = max(0, int((completed - started).total_seconds() * 1000)) if started and completed else None
             turn_payload["ttft_ms"] = max(0, int((first - started).total_seconds() * 1000)) if started and first else None
+            turn_payload["completed_at"] = event_timestamp
             self.state.turns.append(turn_payload)
             self.state.previous_completed_token_usage = dict(self.state.current_total_token_usage)
             self.state.turn_in_progress = False
@@ -464,7 +508,13 @@ class ClaudeSessionSource(SessionSource):
                 turn_index=len(parsed.turns) + 1,
                 user_message=current_prompt,
                 last_agent_message=assistant_text,
-                category=classify_turn(current_prompt, assistant_text, tool_calls, category_config),
+                category=classify_turn(
+                    current_prompt,
+                    assistant_text,
+                    tool_calls,
+                    category_config,
+                    str(parsed.turns[-1].get("category")) if parsed.turns else None,
+                ),
                 tool_call_count=tool_calls,
                 helper_invocations=tuple(dict.fromkeys(helpers)),
             )
@@ -625,7 +675,13 @@ class GeminiSessionSource(SessionSource):
                 turn_index=len(parsed.turns) + 1,
                 user_message=prompt,
                 last_agent_message=answer,
-                category=classify_turn(prompt, answer, tool_calls, category_config),
+                category=classify_turn(
+                    prompt,
+                    answer,
+                    tool_calls,
+                    category_config,
+                    str(parsed.turns[-1].get("category")) if parsed.turns else None,
+                ),
                 tool_call_count=tool_calls,
                 helper_invocations=tuple(dict.fromkeys(helpers)),
             )
@@ -747,7 +803,13 @@ class JunieSessionSource(SessionSource):
                 turn_index=len(parsed.turns) + 1,
                 user_message=prompt,
                 last_agent_message=answer,
-                category=classify_turn(prompt, answer, len(tool_ids), category_config),
+                category=classify_turn(
+                    prompt,
+                    answer,
+                    len(tool_ids),
+                    category_config,
+                    str(parsed.turns[-1].get("category")) if parsed.turns else None,
+                ),
                 tool_call_count=len(tool_ids),
                 helper_invocations=tuple(dict.fromkeys(helpers)),
             )
@@ -1027,6 +1089,51 @@ def normalized_thresholds(value: object) -> dict[str, float | int]:
     return result
 
 
+def normalized_semantic_policy(value: object) -> dict[str, list[str]]:
+    supplied = value if isinstance(value, dict) else {}
+    result: dict[str, list[str]] = {}
+    for field, defaults in DEFAULT_SEMANTIC_POLICY.items():
+        patterns = supplied.get(field, defaults)
+        if not isinstance(patterns, list):
+            patterns = defaults
+        result[field] = [str(pattern) for pattern in patterns if str(pattern).strip()]
+    return result
+
+
+def semantic_workflow_evidence(
+    turns: list[dict[str, Any]],
+    policy: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
+    rules = normalized_semantic_policy(policy)
+    text = "\n".join(
+        str(value)
+        for turn in turns
+        for value in [turn.get("user_message") or "", *(turn.get("commands") or [])]
+        if value
+    )
+
+    def matches(patterns: list[str]) -> list[str]:
+        found: list[str] = []
+        for pattern in patterns:
+            try:
+                for match in re.finditer(pattern, text):
+                    value = (match.group(1) if match.lastindex else match.group(0)).strip(" `\t\r\n.,;:")
+                    if value:
+                        found.append(value)
+            except re.error:
+                continue
+        return list(dict.fromkeys(found))
+
+    return {
+        "owner_seams": matches(rules["owner_patterns"]),
+        "deliverable_clusters": matches(rules["deliverable_patterns"]),
+        "branch_worktree_seams": matches(rules["branch_patterns"]),
+        "unambiguous_next_action": None,
+        "unresolved_decision_seams": None,
+        "compaction_loss_evidence": None,
+    }
+
+
 def warning_state(
     turns: list[dict[str, Any]],
     phases: list[dict[str, Any]],
@@ -1034,6 +1141,7 @@ def warning_state(
     thresholds: dict[str, float | int] | None = None,
     context_ratio: float | None = None,
     baseline_thresholds: dict[str, float | int] | None = None,
+    semantic_policy: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     baseline = normalized_thresholds(baseline_thresholds)
     limits = normalized_thresholds(thresholds or baseline)
@@ -1041,48 +1149,65 @@ def warning_state(
     categories = Counter(str(turn.get("category") or "other") for turn in turns)
     helper_turns = sum(bool(turn.get("helper_invocations")) for turn in turns)
     coverage = helper_turns / count if count else 0.0
-    triggered: list[str] = []
+    informational: list[str] = []
+    advisories: list[str] = []
+    split_evidence: list[str] = []
     turns_rule = f"{limits['turns']}+ completed turns"
     categories_rule = f"{limits['categories']}+ workflow categories"
-    helper_rule = "low helper-turn coverage"
     if count >= limits["turns"]:
-        triggered.append(turns_rule)
+        informational.append(turns_rule)
     if len(categories) >= limits["categories"]:
-        triggered.append(categories_rule)
+        advisories.append(categories_rule)
     if count >= limits["helper_min_turns"] and coverage <= limits["helper_coverage"]:
-        triggered.append("low helper-turn coverage")
+        informational.append("low helper-turn coverage")
     if len(phases) >= limits["phases"]:
-        triggered.append(f"{limits['phases']}+ work phases")
+        advisories.append(f"{limits['phases']}+ work phases")
     if context_ratio is not None and context_ratio >= limits["context_ratio"]:
-        triggered.append(f"context at or above {limits['context_ratio'] * 100:.0f}%")
+        informational.append(f"context at or above {limits['context_ratio'] * 100:.0f}%")
     phase_names = [item["name"] for item in phases]
     if any(a == "Review" and b == "Implementation" for a, b in zip(phase_names, phase_names[1:])):
-        triggered.append("review transitioned into implementation")
+        advisories.append("review transitioned into implementation")
+
+    semantic = semantic_workflow_evidence(turns, semantic_policy)
+    if len(semantic["owner_seams"]) > 1:
+        split_evidence.append(f"{len(semantic['owner_seams'])} distinct owner seams detected")
+    if len(semantic["deliverable_clusters"]) > 1:
+        split_evidence.append(f"{len(semantic['deliverable_clusters'])} distinct deliverable/task clusters detected")
+    if len(semantic["branch_worktree_seams"]) > 1:
+        split_evidence.append(f"{len(semantic['branch_worktree_seams'])} distinct branch/worktree seams detected")
+    semantic_telemetry = {
+        "owner_seam_count": len(semantic["owner_seams"]),
+        "deliverable_cluster_count": len(semantic["deliverable_clusters"]),
+        "branch_worktree_seam_count": len(semantic["branch_worktree_seams"]),
+        "unambiguous_next_action": semantic["unambiguous_next_action"],
+        "unresolved_decision_seams": semantic["unresolved_decision_seams"],
+        "compaction_loss_evidence": semantic["compaction_loss_evidence"],
+    }
 
     severity = "healthy"
-    if (
-        len(categories) >= limits["categories"]
-        or len(phases) >= limits["phases"]
-        or count >= limits["turns"]
-        or (context_ratio is not None and context_ratio >= limits["context_ratio"])
-    ):
+    if advisories:
         severity = "advisory"
-    if {turns_rule, categories_rule, helper_rule}.issubset(triggered):
+    if split_evidence:
         severity = "split"
+    triggered = [*split_evidence, *advisories, *informational]
     key = "|".join([severity, *triggered])
     acknowledged = bool(key and dismissed_key == key)
     if severity == "split":
-        reason = "The session is long, spans several categories, and has sparse repo-helper coverage."
-        action = "Finish the current deliverable, then continue the next category in a new session."
+        reason = "Semantic workflow evidence shows more than one independent seam or deliverable."
+        action = "Finish or record the current deliverable, then continue the other seam in a new session."
     elif severity == "advisory":
-        reason = "The session has crossed a drift threshold."
-        action = "Keep the next action within the current phase and owner seam."
+        reason = "Activity is accumulating across workflow categories or phases, but no independent semantic seam was detected."
+        action = "Confirm one owner, one deliverable, and one unambiguous next action; continue if they remain coherent."
     else:
-        reason = "The session remains within the baseline split thresholds."
-        action = "Continue on the current seam."
+        reason = "No semantic scope drift requiring a split was detected. Session length and context are informational only."
+        action = "Continue on the current seam and record durable status when appropriate."
     return {
         "severity": severity,
         "triggered_rules": triggered,
+        "informational_signals": informational,
+        "advisory_signals": advisories,
+        "split_evidence": split_evidence,
+        "semantic_telemetry": semantic_telemetry,
         "reason": reason,
         "recommended_action": action,
         "key": key,
@@ -1124,6 +1249,7 @@ class SessionMonitor:
         self.project_name = repository_name() if not configured_project else configured_project
         self.continuation = dict(self.project_config.get("continuation") or {})
         self.default_thresholds = normalized_thresholds(self.project_config.get("thresholds"))
+        self.semantic_policy = normalized_semantic_policy(self.project_config.get("semantic_policy"))
         state_setting = STATE_ROOT if os.environ.get("SESSION_MONITOR_STATE_ROOT") else self.project_config.get("state_root") or STATE_ROOT
         self.state_root = configured_path(
             state_setting,
@@ -1200,6 +1326,7 @@ class SessionMonitor:
                 controls.get("thresholds"),
                 tokens["context"]["used_ratio"],
                 self.default_thresholds,
+                self.semantic_policy,
             )
             children = self.source.children(session_id, self.since)
             session_repository = self.source.repository(rollout) or self.project_name
@@ -1343,6 +1470,7 @@ class SessionMonitor:
                         None,
                         tokens["context"]["used_ratio"],
                         self.default_thresholds,
+                        self.semantic_policy,
                     )
                     children = self.source.children(state.session_id, self.since)
                     item = {
@@ -1487,6 +1615,330 @@ class SessionMonitor:
         if include_content:
             filename = filename.removesuffix(".md") + "-sensitive.md"
         return {"scope": scope, "include_content": include_content, "filename": filename, "content": "\n".join(lines) + "\n"}
+
+    def generated_session_reports(
+        self,
+        scope: str,
+        include_content: bool = False,
+    ) -> list[dict[str, str]]:
+        if scope not in {"current", "last-30", "all"}:
+            raise ValueError("Report scope must be current, last-30, or all.")
+
+        reports: list[dict[str, str]] = []
+        for path in self._report_paths(scope):
+            reports.append(self._generated_detailed_session_report(path, include_content))
+        return reports
+
+    def _generated_detailed_session_report(
+        self,
+        path: Path,
+        include_content: bool,
+    ) -> dict[str, str]:
+        state = self.source.parse(path, self.category_config, None)
+        session_id = state.session_id or path.stem
+        label = session_id[:12]
+        turns = state.turns
+        tokens = token_payload(state)
+        total = tokens["session"]
+        analytics = analytics_payload(state)
+        categories = analytics["category_costs"]
+        diagnostics = analytics["turn_diagnostics"]
+        helper_counts = Counter(
+            helper
+            for turn in turns
+            for helper in turn.get("helper_invocations", [])
+        )
+        helper_turns = sum(bool(turn.get("helper_invocations")) for turn in turns)
+        helper_invocations = sum(helper_counts.values())
+        cache_ratios = [
+            point["cached_input_tokens"] / point["input_tokens"]
+            for point in tokens["trend"]
+            if point.get("cached_input_tokens") is not None and point.get("input_tokens")
+        ]
+        average_cache_ratio = sum(cache_ratios) / len(cache_ratios) if cache_ratios else None
+        phases = infer_phase_history(turns)
+        warning = warning_state(
+            turns,
+            phases,
+            None,
+            context_ratio=tokens["context"]["used_ratio"],
+            baseline_thresholds=self.default_thresholds,
+            semantic_policy=self.semantic_policy,
+        )
+        started = state.session_started_at
+        generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        lines = [
+            f"# Token Usage Session Report: {label}",
+            "",
+            "[Back To Aggregate Report](../README.md)",
+            "",
+            (
+                f"_Generated {generated} from sensitive `{self.agent}` session telemetry._"
+                if include_content
+                else f"_Generated {generated} from sanitized `{self.agent}` session telemetry._"
+            ),
+            "",
+            "## Summary",
+            *report_table(["Metric", "Value"], [
+                ["Session", label],
+                ["Started", report_timestamp(started)],
+                ["Session Id", session_id],
+                ["Turns", report_number(len(turns))],
+                ["Categories", report_number(len(categories))],
+                ["Total Tokens", report_number(total.get("total_tokens"))],
+                ["Input Tokens", report_number(total.get("input_tokens"))],
+                ["Cached Input Tokens", report_number(total.get("cached_input_tokens"))],
+                ["Uncached Input Tokens", report_number(total.get("uncached_input_tokens"))],
+                ["Output Tokens", report_number(total.get("output_tokens"))],
+                ["Reasoning Output Tokens", report_number(total.get("reasoning_output_tokens"))],
+                ["Average Cache Ratio", report_percent(average_cache_ratio)],
+                ["Helper Script Invocations", report_number(helper_invocations)],
+                ["Turns With Helper Usage", report_number(helper_turns)],
+                ["Helper Turn Coverage", report_percent(helper_turns / len(turns) if turns else 0)],
+                ["Unique Helpers Used", report_number(len(helper_counts))],
+            ]),
+            "",
+            "## Tool-First Compliance",
+            *report_table(["Metric", "Value"], [
+                ["Helper script invocations", report_number(helper_invocations)],
+                ["Turns with helper usage", report_number(helper_turns)],
+                ["Helper turn coverage", report_percent(helper_turns / len(turns) if turns else 0)],
+                ["Unique helpers used", report_number(len(helper_counts))],
+            ]),
+            "",
+            "### Split-Warning Heuristics",
+            *report_table(["Metric", "Value"], [
+                ["Flags", ", ".join(warning["triggered_rules"]) or "none"],
+                ["Recommendation", warning["recommended_action"]],
+            ]),
+            "",
+        ]
+        if helper_counts:
+            lines.extend(report_table(
+                ["Helper Script", "Invocations"],
+                [[name, report_number(count)] for name, count in helper_counts.most_common()],
+            ))
+            lines.append("")
+
+        uncached = total.get("uncached_input_tokens")
+        cached = total.get("cached_input_tokens")
+        output = total.get("output_tokens")
+        reasoning = total.get("reasoning_output_tokens")
+        if all(value is not None for value in (uncached, cached, output, reasoning)):
+            lines.extend([
+                "## Composition",
+                "```mermaid",
+                "pie showData",
+                f'  title "{label} Token Composition"',
+                f'  "Uncached Input" : {uncached}',
+                f'  "Cached Input" : {cached}',
+                f'  "Output" : {output}',
+                f'  "Reasoning Output" : {reasoning}',
+                "```",
+                "",
+            ])
+
+        lines.extend([
+            "## Category Breakdown",
+            *report_table(
+                ["Category", "Turns", "Total Tokens", "Uncached Input", "Output", "Cache Ratio"],
+                [
+                    [
+                        name,
+                        report_number(values["turns"]),
+                        report_number(values["total_tokens"]),
+                        report_number(values["uncached_input_tokens"]),
+                        report_number(values["output_tokens"]),
+                        report_percent(values["cache_ratio"]),
+                    ]
+                    for name, values in sorted(
+                        categories.items(),
+                        key=lambda item: (-item[1]["total_tokens"], item[0]),
+                    )
+                ],
+            ),
+            "",
+        ])
+
+        trend = tokens["trend"]
+        if trend:
+            maximum = max(int(point.get("total_tokens") or 0) for point in trend)
+            lines.extend([
+                "## Turn Trend",
+                "```mermaid",
+                "xychart-beta",
+                f'  title "{label} Total Tokens By Turn"',
+                "  x-axis [" + ", ".join(f'"T{point["turn"]}"' for point in trend) + "]",
+                f'  y-axis "Tokens" 0 --> {max(1, maximum)}',
+                "  bar [" + ", ".join(str(point.get("total_tokens") or 0) for point in trend) + "]",
+                "```",
+                "",
+            ])
+
+        top = sorted(diagnostics, key=lambda item: item["total_tokens"], reverse=True)[:10]
+        if top:
+            maximum = max(item["total_tokens"] for item in top)
+            lines.extend(["### Highest-Cost Turns (ASCII)", "```text"])
+            for item in top:
+                width = max(1, round((item["total_tokens"] / maximum) * 28)) if maximum else 0
+                lines.append(f'T{item["turn"]:>3} {"█" * width} {item["total_tokens"]:,}')
+            lines.extend(["```", ""])
+
+        turn_by_index = {int(turn.get("turn_index") or 0): turn for turn in turns}
+        high_headers = [
+            "Turn", "Date", "Total Tokens", "Uncached In", "Output", "Reasoning",
+            "Duration ms", "TTFT ms", "Category", "Tool Calls",
+        ]
+        if include_content:
+            high_headers.extend(["User Prompt", "Last Agent Message"])
+        high_rows: list[list[str]] = []
+        for item in top:
+            turn = turn_by_index.get(item["turn"], {})
+            usage = normalize_token_usage(turn.get("token_usage"))
+            row = [
+                f'T{item["turn"]}',
+                report_date(turn.get("completed_at"), started),
+                report_number(usage["total_tokens"]),
+                report_number(max(0, usage["input_tokens"] - usage["cached_input_tokens"])),
+                report_number(usage["output_tokens"]),
+                report_number(usage["reasoning_output_tokens"]),
+                report_number(item.get("duration_ms")),
+                report_number(item.get("ttft_ms")),
+                item["category"],
+                report_number(item["tool_calls"]),
+            ]
+            if include_content:
+                row.extend([
+                    report_clip(turn.get("user_message")),
+                    report_clip(turn.get("last_agent_message")),
+                ])
+            high_rows.append(row)
+        lines.extend(["## Highest-Cost Turns", *report_table(high_headers, high_rows), ""])
+
+        def diagnostic_rows(items: list[dict[str, Any]], metric: str) -> list[list[str]]:
+            rows: list[list[str]] = []
+            for item in items:
+                turn = turn_by_index.get(item["turn"], {})
+                rows.append([
+                    f'T{item["turn"]}',
+                    report_date(turn.get("completed_at"), started),
+                    report_number(item.get(metric)),
+                    report_number(item["total_tokens"]),
+                    report_number(item["tool_calls"]),
+                    report_clip(turn.get("last_agent_message")) if include_content else "redacted",
+                ])
+            return rows
+
+        timed_ttft = sorted(
+            [item for item in diagnostics if item.get("ttft_ms") is not None],
+            key=lambda item: item["ttft_ms"],
+            reverse=True,
+        )[:5]
+        timed_duration = sorted(
+            [item for item in diagnostics if item.get("duration_ms") is not None],
+            key=lambda item: item["duration_ms"],
+            reverse=True,
+        )[:5]
+        low_cache = sorted(
+            [item for item in diagnostics if item.get("cache_ratio") is not None],
+            key=lambda item: item["cache_ratio"],
+        )[:5]
+        lines.extend(["## Problem Areas", "### Slowest Time-To-First-Token"])
+        if timed_ttft:
+            lines.extend(report_table(
+                ["Turn", "Date", "TTFT ms", "Total Tokens", "Tool Calls", "Last Agent Message"],
+                diagnostic_rows(timed_ttft, "ttft_ms"),
+            ))
+        else:
+            lines.append("Turn timing telemetry is unavailable.")
+        lines.extend(["", "### Longest Turn Duration"])
+        if timed_duration:
+            lines.extend(report_table(
+                ["Turn", "Date", "Duration ms", "Total Tokens", "Tool Calls", "Last Agent Message"],
+                diagnostic_rows(timed_duration, "duration_ms"),
+            ))
+        else:
+            lines.append("Turn timing telemetry is unavailable.")
+        lines.extend(["", "### Lowest Cache Ratio Turns"])
+        if low_cache:
+            cache_rows: list[list[str]] = []
+            for item in low_cache:
+                turn = turn_by_index.get(item["turn"], {})
+                cache_rows.append([
+                    f'T{item["turn"]}',
+                    report_date(turn.get("completed_at"), started),
+                    report_percent(item["cache_ratio"]),
+                    report_number(item["uncached_input_tokens"]),
+                    report_number(item["total_tokens"]),
+                    report_number(item["tool_calls"]),
+                    report_clip(turn.get("last_agent_message")) if include_content else "redacted",
+                ])
+            lines.extend(report_table(
+                ["Turn", "Date", "Cache Ratio", "Uncached Input", "Total Tokens", "Tool Calls", "Last Agent Message"],
+                cache_rows,
+            ))
+        else:
+            lines.append("Cache telemetry is unavailable.")
+
+        if not include_content:
+            lines.extend([
+                "",
+                "> NOTE: Prompts, responses, commands, and paths are omitted from this sanitized report. Use `--include-content` only when explicitly required.",
+            ])
+        else:
+            lines.extend([
+                "",
+                "> WARNING: This report includes prompts, responses, tool-call arguments, commands, and paths by explicit request.",
+                "",
+                "## Sensitive Turn Content",
+            ])
+            for turn in turns:
+                commands = turn.get("commands") or []
+                tool_calls = turn.get("tool_calls") or []
+                paths = content_paths(
+                    turn.get("user_message"),
+                    turn.get("last_agent_message"),
+                    *commands,
+                )
+                lines.extend([
+                    "",
+                    f"### Turn {turn.get('turn_index')}",
+                    "",
+                    "**Prompt**",
+                    "",
+                    str(turn.get("user_message") or "<none>"),
+                    "",
+                    "**Response**",
+                    "",
+                    str(turn.get("last_agent_message") or "<none>"),
+                    "",
+                    "**Commands**",
+                    "",
+                    *(f"- `{command}`" for command in commands),
+                    "",
+                    "**Tool calls**",
+                    "",
+                    *(
+                        f"- `{item.get('name') or 'tool'}`: `{item.get('arguments') or '<none>'}`"
+                        for item in tool_calls
+                        if isinstance(item, dict)
+                    ),
+                    "",
+                    "**Paths**",
+                    "",
+                    *(f"- `{value}`" for value in paths),
+                ])
+        started_stamp = re.sub(r"[^0-9]", "", str(started or ""))[:8] or "unknown-date"
+        identity = re.sub(r"[^A-Za-z0-9_-]", "_", session_id)[:80]
+        filename = f"token-usage-{started_stamp}-{identity}.md"
+        if include_content:
+            filename = filename.removesuffix(".md") + "-sensitive.md"
+        return {
+            "scope": "current",
+            "include_content": include_content,
+            "filename": filename,
+            "content": "\n".join(lines) + "\n",
+        }
 
 
 def child_activity(root: Path, parent_id: str, since: datetime | None) -> dict[str, Any]:
