@@ -114,3 +114,10 @@ python3 -m unittest discover -s session_support/tests -p 'test_*.py'
 
 Rollback by restoring the prior pinned revision or prior provenance-recorded
 copy. Local state is disposable and may be removed independently.
+
+Host launchers can pass their own project config and set
+`SESSION_MONITOR_DASHBOARD` to a local HTML file. The monitor keeps its
+loopback health and decision endpoints available to that dashboard. The
+`decision` command accepts `continue`, `split`, or `clear`. Recording a
+decision requires a bounded reason and writes only to the configured local
+monitor state. Hosts can disable recording in their project config.

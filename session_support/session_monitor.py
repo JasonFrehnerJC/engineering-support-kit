@@ -5,13 +5,13 @@ import argparse
 import json
 import os
 import re
+import secrets
 import shlex
 import socket
-import sys
-import time
-import secrets
 import subprocess
+import sys
 import threading
+import time
 import webbrowser
 from collections import Counter
 from dataclasses import asdict, dataclass, field
@@ -35,7 +35,6 @@ from session_workflow_support import (  # noqa: E402
     detect_helper_scripts,
     extract_tool_commands as extract_source_commands,
     extract_user_text,
-    find_latest_rollout_file,
     find_rollout_files,
     load_category_config,
     parse_iso_timestamp,
@@ -66,6 +65,14 @@ DEFAULT_THRESHOLDS = {
     "phases": 3,
     "context_ratio": 0.75,
 }
+DECISION_VALUES = ("continue", "split")
+DECISION_REASONS = (
+    "same_acceptance",
+    "owner_change",
+    "new_deliverable",
+    "branch_change",
+    "mode_handoff",
+)
 DEFAULT_SEMANTIC_POLICY = {
     "owner_patterns": [r"(?im)^\s*(?:owner|system)\s*:\s*([^\n]+)$"],
     "deliverable_patterns": [
@@ -108,7 +115,13 @@ def helper_detector(prefixes: list[str]):
         for token in tokens:
             clean = token.strip().strip("()[]{};,")
             lowered = clean.lower()
-            if lowered.endswith((".sh", ".py")) and any(prefix.lower() in lowered for prefix in prefixes):
+            name = Path(clean).name.lower()
+            is_test_path = "/tests/" in lowered or name.startswith("test_")
+            if (
+                not is_test_path
+                and lowered.endswith((".sh", ".py"))
+                and any(prefix.lower() in lowered for prefix in prefixes)
+            ):
                 hits.append(Path(clean).name)
         return list(dict.fromkeys(hits))
     return detect
@@ -174,6 +187,52 @@ def parse_timestamp(value: object) -> datetime | None:
         return parse_iso_timestamp(str(value))
     except SystemExit:
         return None
+
+
+def report_number(value: object) -> str:
+    return f"{int(value):,}" if value is not None else "unavailable"
+
+
+def report_percent(value: object) -> str:
+    return f"{float(value) * 100:.1f}%" if value is not None else "unavailable"
+
+
+def report_clip(value: object, limit: int = 96) -> str:
+    text = " ".join(str(value or "").strip().split()).replace("|", "\\|")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def report_table(headers: list[str], rows: list[list[str]]) -> list[str]:
+    return [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---" for _ in headers) + " |",
+        *["| " + " | ".join(row) + " |" for row in rows],
+    ]
+
+
+def report_date(value: object, fallback: object = None) -> str:
+    parsed = parse_timestamp(value) or parse_timestamp(fallback)
+    return parsed.strftime("%Y-%m-%d") if parsed else "unknown"
+
+
+def report_timestamp(value: object) -> str:
+    parsed = parse_timestamp(value)
+    return parsed.strftime("%Y-%m-%d %H:%M UTC") if parsed else "unknown"
+
+
+def decision_payload(controls: dict[str, Any], available: bool = True) -> dict[str, Any]:
+    stored = controls.get("decision")
+    if not isinstance(stored, dict):
+        stored = {}
+    value = stored.get("value")
+    reason = stored.get("reason")
+    recorded_at = stored.get("recorded_at")
+    return {
+        "available": available,
+        "value": value if available and value in DECISION_VALUES else None,
+        "reason": reason if available and reason in DECISION_REASONS else None,
+        "recorded_at": str(recorded_at) if available and recorded_at else None,
+    }
 
 
 def report_number(value: object) -> str:
@@ -1134,6 +1193,52 @@ def semantic_workflow_evidence(
     }
 
 
+def helper_recommendation_payload(
+    turns: list[dict[str, Any]],
+    configured: object,
+    semantic_policy: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
+    config = configured if isinstance(configured, dict) else {}
+    category_rules = config.get("categories") if isinstance(config.get("categories"), dict) else {}
+    owner_rules = config.get("owners") if isinstance(config.get("owners"), dict) else {}
+    try:
+        max_results = max(1, min(5, int(config.get("max_results") or 2)))
+    except (TypeError, ValueError):
+        max_results = 2
+
+    used = {
+        str(helper)
+        for turn in turns
+        for helper in turn.get("helper_invocations", [])
+    }
+    candidates: list[dict[str, str]] = []
+
+    def add(entries: object, source: str) -> None:
+        if not isinstance(entries, list):
+            return
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            helper = str(entry.get("helper") or "").strip()
+            reason = str(entry.get("reason") or "").strip()
+            if not helper or helper in used or any(item["helper"] == helper for item in candidates):
+                continue
+            candidates.append({"helper": helper, "reason": reason, "source": source})
+
+    latest_category = str(turns[-1].get("category") or "other") if turns else "other"
+    add(category_rules.get(latest_category), f"category:{latest_category}")
+    semantic = semantic_workflow_evidence(turns, semantic_policy)
+    for owner in semantic["owner_seams"]:
+        add(owner_rules.get(owner), f"owner:{owner}")
+
+    return {
+        "applicable": bool(candidates),
+        "items": candidates[:max_results],
+        "current_category": latest_category,
+        "detected_owners": semantic["owner_seams"],
+    }
+
+
 def warning_state(
     turns: list[dict[str, Any]],
     phases: list[dict[str, Any]],
@@ -1250,6 +1355,7 @@ class SessionMonitor:
         self.continuation = dict(self.project_config.get("continuation") or {})
         self.default_thresholds = normalized_thresholds(self.project_config.get("thresholds"))
         self.semantic_policy = normalized_semantic_policy(self.project_config.get("semantic_policy"))
+        self.decision_available = self.project_config.get("decision_recording", True) is not False
         state_setting = STATE_ROOT if os.environ.get("SESSION_MONITOR_STATE_ROOT") else self.project_config.get("state_root") or STATE_ROOT
         self.state_root = configured_path(
             state_setting,
@@ -1328,6 +1434,11 @@ class SessionMonitor:
                 self.default_thresholds,
                 self.semantic_policy,
             )
+            helper_recommendations = helper_recommendation_payload(
+                state.turns,
+                self.project_config.get("helper_recommendations"),
+                self.semantic_policy,
+            )
             children = self.source.children(session_id, self.since)
             session_repository = self.source.repository(rollout) or self.project_name
             started = parse_timestamp(state.session_started_at)
@@ -1367,10 +1478,12 @@ class SessionMonitor:
                     "coverage": round(helper_turns / len(state.turns), 4) if state.turns else 0.0,
                     "invocations": dict(helper_counts),
                 },
+                "helper_recommendations": helper_recommendations,
                 "tokens": tokens,
                 "analytics": analytics,
                 "subagents": children,
                 "warning": warning,
+                "decision": decision_payload(controls, self.decision_available),
             }
 
     def set_phase(self, phase: str | None) -> None:
@@ -1391,6 +1504,37 @@ class SessionMonitor:
             state = self._load_parser_state(rollout)
             controls = self._load_controls(session_id)
             controls["dismissed_warning"] = snapshot["warning"]["key"]
+            self._save(rollout, state, controls)
+
+    def record_decision(self, value: str, reason: str) -> None:
+        if not self.decision_available:
+            raise ValueError("Decision recording is unavailable for this monitor configuration.")
+        if value not in DECISION_VALUES:
+            raise ValueError(f"Decision must be one of: {', '.join(DECISION_VALUES)}")
+        if reason not in DECISION_REASONS:
+            raise ValueError(f"Decision reason must be one of: {', '.join(DECISION_REASONS)}")
+        with self.lock:
+            snapshot = self.snapshot()
+            rollout = self._target()
+            state = self._load_parser_state(rollout)
+            controls = self._load_controls(snapshot["session"]["id"])
+            controls["decision"] = {
+                "session_id": snapshot["session"]["id"],
+                "recorded_at": iso_now(),
+                "value": value,
+                "reason": reason,
+            }
+            self._save(rollout, state, controls)
+
+    def clear_decision(self) -> None:
+        if not self.decision_available:
+            raise ValueError("Decision recording is unavailable for this monitor configuration.")
+        with self.lock:
+            snapshot = self.snapshot()
+            rollout = self._target()
+            state = self._load_parser_state(rollout)
+            controls = self._load_controls(snapshot["session"]["id"])
+            controls.pop("decision", None)
             self._save(rollout, state, controls)
 
     def edit_phase(self, action: str, index: int, name: str = "") -> None:
@@ -1989,11 +2133,13 @@ def format_duration(seconds: int | None) -> str:
 def render_status(snapshot: dict[str, Any]) -> str:
     session = snapshot["session"]
     helpers = snapshot["helpers"]
+    helper_recommendations = snapshot.get("helper_recommendations") or {"items": []}
     phase = snapshot["phase"]
     warning = snapshot["warning"]
+    decision = snapshot.get("decision") or {}
     timeline = " → ".join(item["name"] for item in phase["history"]) or "none"
     categories = ", ".join(f"{key}={value}" for key, value in snapshot["categories"].items()) or "none"
-    status = {"healthy": "Healthy", "advisory": "⚠ Consider narrowing", "split": "⚠ Consider splitting"}[warning["severity"]]
+    status = {"healthy": "Healthy", "advisory": "ℹ Scope advisory", "split": "⚠ Split recommended"}[warning["severity"]]
     if warning["acknowledged"]:
         status += " (acknowledged)"
     progress = " + active turn" if session["turn_in_progress"] else ""
@@ -2005,6 +2151,15 @@ def render_status(snapshot: dict[str, Any]) -> str:
         if context["window_tokens"]
         else "unknown"
     )
+    evidence = [
+        *[f"Actionable: {item}" for item in warning["split_evidence"]],
+        *[f"Advisory: {item}" for item in warning["advisory_signals"]],
+        *[f"Information: {item}" for item in warning["informational_signals"]],
+    ] or ["none"]
+    recommendation_lines = [
+        f"Suggested helper:  {item['helper']} — {item['reason']}"
+        for item in helper_recommendations.get("items", [])
+    ]
     return "\n".join([
         str(snapshot.get("source", {}).get("project") or "Project") + " Session",
         "────────────────────────────────────────",
@@ -2014,23 +2169,31 @@ def render_status(snapshot: dict[str, Any]) -> str:
         f"Phase history:     {timeline}",
         f"Categories:        {len(snapshot['categories'])} ({categories})",
         f"Helper coverage:   {helpers['turns']} / {session['completed_turns']} turns",
+        *recommendation_lines,
         f"Session tokens:    {token_totals['total_tokens']:,} total · {token_totals['cached_input_tokens']:,} cached"
         if token_totals["total_tokens"] is not None and token_totals["cached_input_tokens"] is not None
         else "Session tokens:    unavailable",
         f"Latest context:    {context_text}",
+        "Compaction loss:   unavailable (not exposed by source telemetry)",
         f"Sub-agents:        {snapshot['subagents']['active']} active, {snapshot['subagents']['completed']} completed"
         if snapshot["subagents"].get("available") else "Sub-agents:        unavailable",
         f"Status:            {status}",
+        f"Decision:          {decision.get('value')} ({decision.get('reason')})"
+        if decision.get("value") else "Decision:          not recorded",
         "",
         "Reason:",
         warning["reason"],
+        "",
+        "Evidence:",
+        *evidence,
+        "Compaction-loss evidence: unavailable",
         "",
         "Next action:",
         warning["recommended_action"],
     ]) + "\n"
 
 
-HTML_PATH = TOOLS_ROOT / "web" / "index.html"
+HTML_PATH = Path(os.environ.get("SESSION_MONITOR_DASHBOARD", TOOLS_ROOT / "web" / "index.html"))
 
 
 def make_handler(monitor: SessionMonitor):
@@ -2055,6 +2218,9 @@ def make_handler(monitor: SessionMonitor):
                 self._json({
                     "service": "engineering-session-monitor",
                     "instance_token": instance_token,
+                    # False when the checkout moved after this process started:
+                    # the APIs still answer from memory but `/` cannot be served.
+                    "dashboard": HTML_PATH.is_file(),
                 })
                 return
             if route == "/api/state":
@@ -2085,7 +2251,20 @@ def make_handler(monitor: SessionMonitor):
                     pass
                 return
             if route in {"/", "/index.html"}:
-                data = HTML_PATH.read_bytes()
+                try:
+                    data = HTML_PATH.read_bytes()
+                except OSError:
+                    message = (
+                        f"Session monitor dashboard not found at {HTML_PATH}.\n"
+                        "The tools folder moved after this server started. Run "
+                        "the monitor restart command from the current checkout.\n"
+                    ).encode("utf-8")
+                    self.send_response(HTTPStatus.SERVICE_UNAVAILABLE)
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Content-Length", str(len(message)))
+                    self.end_headers()
+                    self.wfile.write(message)
+                    return
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
@@ -2105,6 +2284,12 @@ def make_handler(monitor: SessionMonitor):
                     monitor.set_phase(None if value.lower() == "auto" else value)
                 elif route == "/api/dismiss-warning":
                     monitor.dismiss_warning()
+                elif route == "/api/decision":
+                    value = str(payload.get("value") or "")
+                    if value == "clear":
+                        monitor.clear_decision()
+                    else:
+                        monitor.record_decision(value, str(payload.get("reason") or ""))
                 elif route == "/api/phase-history":
                     monitor.edit_phase(
                         str(payload.get("action") or ""),
@@ -2179,6 +2364,17 @@ def matching_server(state: dict[str, Any] | None) -> bool:
     )
 
 
+def serves_dashboard(state: dict[str, Any] | None) -> bool:
+    """True when the server's own checkout still has the dashboard page."""
+    if not state:
+        return False
+    try:
+        health = read_health(int(state["port"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+    return bool(health and health.get("dashboard") is True)
+
+
 def choose_port(requested_port: int) -> int:
     if requested_port:
         return requested_port
@@ -2196,6 +2392,13 @@ def save_server_state(payload: dict[str, Any]) -> None:
 
 def start_background_server(args: argparse.Namespace, *, open_browser: bool = True) -> int:
     existing = load_server_state()
+    if matching_server(existing) and not serves_dashboard(existing):
+        # A server started from a since-moved checkout answers health but not `/`.
+        print("Session monitor is running from a moved checkout; restarting it.")
+        stopped = stop_background_server()
+        if stopped:
+            return stopped
+        existing = load_server_state()
     if matching_server(existing):
         url = f"http://127.0.0.1:{existing['port']}/"
         print(f"Session monitor already running: {url}")
@@ -2306,6 +2509,9 @@ def build_parser() -> argparse.ArgumentParser:
     phase = subparsers.add_parser("phase")
     phase.add_argument("name", help="Phase name, or 'auto'.")
     subparsers.add_parser("dismiss-warning")
+    decision = subparsers.add_parser("decision")
+    decision.add_argument("value", choices=(*DECISION_VALUES, "clear"))
+    decision.add_argument("--reason", choices=DECISION_REASONS)
     start = subparsers.add_parser("start")
     start.add_argument("--port", type=int, default=0)
     start.add_argument("--no-open", action="store_true", help=argparse.SUPPRESS)
@@ -2368,6 +2574,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "dismiss-warning":
         monitor.dismiss_warning()
+        print(render_status(monitor.snapshot()), end="")
+        return 0
+    if args.command == "decision":
+        if args.value == "clear":
+            monitor.clear_decision()
+        elif args.reason:
+            monitor.record_decision(args.value, args.reason)
+        else:
+            raise SystemExit("--reason is required when recording a continue or split decision")
         print(render_status(monitor.snapshot()), end="")
         return 0
     if args.command == "start":

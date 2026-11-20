@@ -6,7 +6,7 @@ import shlex
 from dataclasses import asdict, dataclass, replace
 from datetime import date, datetime, time, timezone
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 
 DEFAULT_SESSIONS_ROOT = Path.home() / ".codex/sessions"
@@ -434,7 +434,12 @@ class SessionSummary:
         }
 
 
-def parse_rollout(path: Path, category_config: dict) -> SessionSummary:
+def parse_rollout(
+    path: Path,
+    category_config: dict,
+    *,
+    detect_helpers: Callable[[str], list[str]] = detect_helper_scripts,
+) -> SessionSummary:
     session_id = ""
     turns: list[TurnSummary] = []
     current_turn_tool_calls = 0
@@ -460,7 +465,7 @@ def parse_rollout(path: Path, category_config: dict) -> SessionSummary:
                     current_turn_tool_calls += 1
                     arguments_raw = str(payload.get("arguments") or "")
                     for command in extract_tool_commands(arguments_raw):
-                        current_turn_helper_invocations.extend(detect_helper_scripts(command))
+                        current_turn_helper_invocations.extend(detect_helpers(command))
                 continue
             if obj.get("type") != "event_msg":
                 continue

@@ -5,7 +5,7 @@ import json
 import shutil
 import subprocess
 import threading
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import sys
 import tempfile
 import unittest
@@ -108,6 +108,49 @@ class SessionMonitorTests(unittest.TestCase):
         mod.STATE_ROOT = self.root / "state"
         self.addCleanup(lambda: setattr(mod, "STATE_ROOT", original_state_root))
         return mod.SessionMonitor(self.root, rollout=self.rollout)
+
+    def test_decision_http_endpoint_records_and_clears(self) -> None:
+        self.append_turn("Continue the current implementation.")
+        monitor = self.monitor()
+        server = mod.create_server(monitor, 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        endpoint = f"http://127.0.0.1:{server.server_port}/api/decision"
+
+        request = Request(
+            endpoint,
+            data=json.dumps({"value": "split", "reason": "new_deliverable"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=5) as response:
+            recorded = json.load(response)
+        self.assertEqual(recorded["decision"]["value"], "split")
+
+        clear_request = Request(
+            endpoint,
+            data=json.dumps({"value": "clear"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(clear_request, timeout=5) as response:
+            cleared = json.load(response)
+        self.assertIsNone(cleared["decision"]["value"])
+
+    def test_health_reports_unavailable_dashboard(self) -> None:
+        dashboard = mod.HTML_PATH
+        mod.HTML_PATH = self.root / "missing.html"
+        self.addCleanup(lambda: setattr(mod, "HTML_PATH", dashboard))
+        monitor = self.monitor()
+        server = mod.create_server(monitor, 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with urlopen(f"http://127.0.0.1:{server.server_port}/api/health", timeout=5) as response:
+            self.assertFalse(json.load(response)["dashboard"])
 
     def test_incremental_append_does_not_duplicate_completed_turns(self) -> None:
         self.append_turn("Plan the implementation.")
