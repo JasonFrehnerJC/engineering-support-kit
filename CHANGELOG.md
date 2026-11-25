@@ -91,3 +91,5 @@
   registry; removed a stray client-specific `run-workflow` skill.
 - The Rider plugin resolves a relative `state_root` against its settings
   file's folder, matching the monitor.
+- Added standalone guides for the Confluence export converter, the Confluence
+  storage renderer, and the template heading checks under `docs/tools/`.

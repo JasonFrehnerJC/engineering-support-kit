@@ -58,10 +58,19 @@ python3 tools/engineering-support-kit/scripts/support-kit \
 ```
 
 See [docs/integration.md](docs/integration.md) for setup, adapters, version
-updates, and rollback.
-
-Session support is documented in
+updates, and rollback. Session support is documented in
 [session_support/README.md](session_support/README.md).
+
+## Tool Guides
+
+These tools also work on their own, without a project contract:
+
+- [Confluence export converter](docs/tools/confluence-export-converter.md):
+  Confluence page exports to Markdown.
+- [Confluence storage renderer](docs/tools/confluence-storage-renderer.md):
+  Markdown to Confluence storage format.
+- [Template heading checks](docs/tools/template-heading-checks.md): read-only
+  checks of a document's headings against template rules.
 
 ## Authority
 

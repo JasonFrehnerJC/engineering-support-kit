@@ -48,89 +48,23 @@ python3 tools/engineering-support-kit/scripts/support-kit \
   routes.validate --base origin/main
 ```
 
-## Offline Confluence Export Converter
+## Offline Document Tools
 
-Python 3.9 or later can convert local HTML or multipart Confluence exports to
-Markdown. The converter uses the standard library and
-works without a project contract, network connection, or credentials.
+Each tool is one self-contained file that works without the project contract,
+network access, or credentials. Use them from the mounted kit, or copy a single
+file and record the kit commit it came from.
 
-```bash
-python3 tools/engineering-support-kit/scripts/convert_confluence_export.py export.doc --check
-python3 tools/engineering-support-kit/scripts/convert_confluence_export.py export.doc
-```
+| Tool | File | Needs | Guide |
+| --- | --- | --- | --- |
+| Confluence export → Markdown | `scripts/convert_confluence_export.py` | Standard library | [Guide](tools/confluence-export-converter.md) |
+| Markdown → Confluence storage | `scripts/markdown_to_confluence_storage.py` | `Markdown==3.8.2` | [Guide](tools/confluence-storage-renderer.md) |
+| Template heading checks | `scripts/template_heading_layout.py` | Standard library | [Guide](tools/template-heading-checks.md) |
 
-The file-writing form creates a sibling `.md` and, for embedded images, an
-`.assets` directory. Use `--output` to choose the destination, `--stdout` to
-print Markdown, or `--force` to replace the destination. Use `--profile tdd`
-to generate a contents section or `--profile system-doc` to omit the
-conversion note. Remote images stay as Markdown image links and are not
-downloaded.
-
-A host adapter can pass an ordered sequence of header tuples to
-`main(argv, table_headers=...)` to resolve ambiguous tables. The optional
-`text_only_link_markers` argument accepts URL substrings whose matching links
-should render as labels. Keep those signatures and link rules in the host.
-Select a known kit revision when adopting the
-converter and retain the prior converter route until host command parity and
-rollback have been verified.
-
-## Offline Markdown to Confluence Storage
-
-The optional renderer in `scripts/markdown_to_confluence_storage.py` produces
-Confluence storage XHTML from prepared Markdown. Install
-`scripts/requirements-confluence-storage.txt` in an isolated environment for
-this tool. The kit's core commands still use the standard library.
-
-```python
-# With the kit's scripts directory on the Python import path
-from markdown_to_confluence_storage import render_storage
-
-body = render_storage("# Page title\n\n## Overview\n\nText.")
-```
-
-The renderer supports Confluence macros, formatting directives,
-and preservation of supported native elements from an optional
-`existing_storage` XHTML string. Hosts resolve page IDs, strip their
-page directives and omit regions, and handle draft tracking and publishing.
-The renderer returns XHTML and performs no file or network operations.
-
-Task tables are opt-in. A host that keeps them passes a `TaskTableSpec`
-naming the headers that mark a task table, the assignee and key columns, and
-optional width and column widths:
-
-```python
-from markdown_to_confluence_storage import TaskTableSpec, render_storage
-
-spec = TaskTableSpec(
-    headers=("Number", "Description", "Assignee", "Status"),
-    assignee_column=2,
-    key_column=0,
-    width=1262,
-    columns=(8, 64, 14, 14),
-)
-body = render_storage(markdown, existing_storage=current, task_table=spec)
-```
-
-Without a spec, no table is treated as a task table and a
-`confluence:table: kind=tasks` directive is an error. Existing assignees are
-carried over by matching the key cell (for example the task number), so
-inserting or reordering rows keeps each assignee with its task.
-
-## Read-Only Template Heading Checks
-
-With the kit's `scripts` directory on the Python import path, the
-`template_heading_layout` module offers two checks. Both take ordered heading
-text, use the standard library, and perform no file writes. The caller reads
-the document, selects the rule, and formats the result.
-
-- `check_heading_layout(headings, ...)` takes allowed container headings,
-  patterns for direct headings, and optional preamble headings. It returns
-  stable issue codes for missing content, multiple containers, or a preamble
-  that follows content.
-- `check_heading_order(headings, required, optional_tail=())` returns three
-  values: the required headings that are missing, whether the present required
-  headings are out of order (by first occurrence), and the optional tail
-  headings that appear before any present required heading.
+Keep project-specific values in the host that calls them: the converter's
+table signatures and text-only link rules, the renderer's `TaskTableSpec`,
+publishing and page IDs, and the heading rules for each document type. When
+adopting a tool, select a known kit revision and keep the host's previous route
+until output parity and rollback have been verified.
 
 ## Client Adapters
 
