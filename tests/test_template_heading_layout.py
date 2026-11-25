@@ -47,6 +47,12 @@ class HeadingOrderTests(unittest.TestCase):
             (("Intro",), False, ()),
         )
 
+    def test_tail_must_follow_every_required_heading_even_out_of_order(self):
+        self.assertEqual(
+            check_heading_order(["Body", "Notes", "Intro"], ("Intro", "Body"), optional_tail=("Notes",)),
+            ((), True, ("Notes",)),
+        )
+
     def test_first_occurrences_determine_order(self):
         self.assertEqual(
             check_heading_order(["Intro", "Body", "Intro", "Notes"], ("Intro", "Body")),

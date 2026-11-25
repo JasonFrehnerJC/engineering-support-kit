@@ -101,6 +101,29 @@ class StorageRendererTests(unittest.TestCase):
         self.assertIn("<td>1</td>\n<td>First</td>\n<td><p>Alex</p></td>", result)
         self.assertIn("<td>2</td>\n<td>Second</td>\n<td><p>Sam</p></td>", result)
 
+    def test_directive_inside_a_list_item_stays_in_the_item(self) -> None:
+        toc = '<ac:structured-macro ac:name="toc"'
+        loose = render_storage(
+            "- One\n\n    <!-- confluence:TOC: heading=1,2 -->\n\n- Two\n", strip_leading_h1=False
+        )
+        self.assertEqual(loose.count("<ul>"), 1)
+        self.assertLess(loose.index(toc), loose.index("</li>"))
+        tight = render_storage("- One\n    <!-- confluence:TOC: heading=1,2 -->\n- Two\n", strip_leading_h1=False)
+        self.assertIn("<li>One" + toc, tight)
+        top_level = render_storage("Intro.\n\n    <!-- confluence:TOC: heading=1,2 -->\n", strip_leading_h1=False)
+        self.assertIn(toc, top_level)
+        self.assertNotIn("CONFLUENCE_DIRECTIVE", top_level)
+        self.assertNotIn('ac:name="code"', top_level)
+
+    def test_mire_alias_and_focus_mode_on_new_embeds(self) -> None:
+        # "mire" is a supported alias. New embed cards take no embed mode, so
+        # focusMode is validated but not added to the URL.
+        result = render_storage(
+            '<!-- confluence:mire: boardId="uXjNew=" view:diagram focusWidget="42" focusMode:true -->\n'
+        )
+        self.assertIn('href="https://miro.com/app/board/uXjNew=/?focusWidget=42"', result)
+        self.assertNotIn("embedMode", result)
+
     def test_miro_link_with_following_text_stays_a_link(self) -> None:
         result = render_storage(
             "[Board](https://miro.com/app/board/abc=/) and see [docs](https://e.test/d).\n"

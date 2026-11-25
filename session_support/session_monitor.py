@@ -6,7 +6,6 @@ import json
 import os
 import re
 import secrets
-import shlex
 import socket
 import subprocess
 import sys
@@ -14,12 +13,12 @@ import threading
 import time
 import webbrowser
 from collections import Counter
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
@@ -41,49 +40,62 @@ from session_workflow_support import (  # noqa: E402
     read_session_metadata,
 )
 
+from session_sources import (  # noqa: E402,F401  (re-exported for consumers)
+    PARSER_STATE_VERSION,
+    helper_detector,
+    descriptive_tool_name,
+    extract_tool_commands,
+    repository_name,
+    parse_timestamp,
+    TOKEN_FIELDS,
+    normalize_token_usage,
+    subtract_token_usage,
+    ParserState,
+    READ_CHUNK_BYTES,
+    IncrementalRolloutParser,
+    SessionSource,
+    CodexSessionSource,
+    claude_text,
+    ClaudeSessionSource,
+    GeminiSessionSource,
+    JunieSessionSource,
+    child_activity,
+)
+from session_analytics import (  # noqa: E402,F401  (re-exported for consumers)
+    PHASE_LABELS,
+    INCIDENTAL_PHASES,
+    DEFAULT_THRESHOLDS,
+    DECISION_VALUES,
+    DECISION_REASONS,
+    DEFAULT_SEMANTIC_POLICY,
+    decision_payload,
+    token_payload,
+    analytics_payload,
+    infer_phase_history,
+    apply_phase_edits,
+    normalized_thresholds,
+    normalized_semantic_policy,
+    semantic_workflow_evidence,
+    helper_recommendation_payload,
+    warning_state,
+)
+from session_reports import (  # noqa: E402,F401  (re-exported for consumers)
+    report_number,
+    report_percent,
+    report_clip,
+    report_table,
+    report_date,
+    report_timestamp,
+    format_duration,
+    render_status,
+)
+import session_analytics  # noqa: E402
+import session_sources  # noqa: E402,F401  (module handle for tests and tuning)
+
 CONTRACT_VERSION = 4
-PARSER_STATE_VERSION = 10
 STATE_ROOT = Path(os.environ.get("SESSION_MONITOR_STATE_ROOT", Path.home() / ".codex" / "session-monitor"))
 SERVER_STATE_PATH = STATE_ROOT / "server.json"
 SERVER_LOG_PATH = STATE_ROOT / "server.log"
-PHASE_LABELS = {
-    "planning": "Planning",
-    "review": "Review",
-    "doc-review": "Review",
-    "implementation": "Implementation",
-    "debugging": "Debugging",
-    "tooling": "Tooling",
-    "doc-maintenance": "Documentation",
-    "other": "Other",
-}
-INCIDENTAL_PHASES = {"Documentation", "Other"}
-DEFAULT_THRESHOLDS = {
-    "turns": 20,
-    "categories": 3,
-    "helper_coverage": 0.25,
-    "helper_min_turns": 8,
-    "phases": 3,
-    "context_ratio": 0.75,
-}
-DECISION_VALUES = ("continue", "split")
-DECISION_REASONS = (
-    "same_acceptance",
-    "owner_change",
-    "new_deliverable",
-    "branch_change",
-    "mode_handoff",
-)
-DEFAULT_SEMANTIC_POLICY = {
-    "owner_patterns": [r"(?im)^\s*(?:owner|system)\s*:\s*([^\n]+)$"],
-    "deliverable_patterns": [
-        r"(?im)^\s*(?:goal|deliverable|task|ticket)\s*:\s*([^\n]+)$",
-        r"\b[A-Z][A-Z0-9]+-\d+\b",
-    ],
-    "branch_patterns": [
-        r"\bgit\s+(?:switch|checkout)\s+(?:-c\s+)?([^\s;&|]+)",
-        r"\bgit\s+worktree\s+(?:add|move|remove)\s+([^\s;&|]+)",
-    ],
-}
 DEFAULT_PROJECT_CONFIG = TOOLS_ROOT / "project.example.json"
 
 
@@ -118,69 +130,12 @@ def configured_path(value: object, base: Path) -> Path:
     return path if path.is_absolute() else (base / path).resolve()
 
 
-def helper_detector(prefixes: list[str]):
-    def detect(command: str) -> list[str]:
-        try:
-            tokens = shlex.split(command)
-        except ValueError:
-            tokens = command.split()
-        hits: list[str] = []
-        for token in tokens:
-            clean = token.strip().strip("()[]{};,")
-            lowered = clean.lower()
-            name = Path(clean).name.lower()
-            is_test_path = "/tests/" in lowered or name.startswith("test_")
-            if (
-                not is_test_path
-                and lowered.endswith((".sh", ".py"))
-                and any(prefix.lower() in lowered for prefix in prefixes)
-            ):
-                hits.append(Path(clean).name)
-        return list(dict.fromkeys(hits))
-    return detect
 
 
-def descriptive_tool_name(name: object, arguments: object) -> str:
-    outer = str(name or "tool")
-    raw = str(arguments or "")
-    if outer != "exec":
-        return outer
-    nested = re.findall(r"\btools\.([A-Za-z0-9_]+)\s*\(", raw)
-    if not nested:
-        return "exec"
-    counts = Counter(nested)
-    summary = ", ".join(f"{tool} ×{count}" if count > 1 else tool for tool, count in counts.items())
-    return f"exec → {summary}"
 
 
-def extract_tool_commands(arguments_raw: str) -> list[str]:
-    commands = extract_source_commands(arguments_raw)
-    # Codex custom `exec` calls contain JavaScript rather than a JSON argument
-    # object. Decode quoted `cmd` values without retaining unrelated arguments.
-    for match in re.finditer(r"\bcmd\s*:\s*(\"(?:\\.|[^\"\\])*\")", arguments_raw):
-        try:
-            commands.append(str(json.loads(match.group(1))))
-        except json.JSONDecodeError:
-            continue
-    return list(dict.fromkeys(commands))
 
 
-def repository_name(path: object = None) -> str:
-    candidate = Path(str(path or Path.cwd())).expanduser()
-    if candidate.is_file():
-        candidate = candidate.parent
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(candidate), "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-        if result.returncode == 0 and result.stdout.strip():
-            return Path(result.stdout.strip()).name
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return candidate.resolve().name or "Project"
 
 
 def content_paths(*values: object) -> list[str]:
@@ -193,1146 +148,72 @@ def iso_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def parse_timestamp(value: object) -> datetime | None:
-    if not value:
-        return None
-    try:
-        return parse_iso_timestamp(str(value))
-    except SystemExit:
-        return None
 
 
-def report_number(value: object) -> str:
-    return f"{int(value):,}" if value is not None else "unavailable"
 
 
-def report_percent(value: object) -> str:
-    return f"{float(value) * 100:.1f}%" if value is not None else "unavailable"
-
 
-def report_clip(value: object, limit: int = 96) -> str:
-    text = " ".join(str(value or "").strip().split()).replace("|", "\\|")
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-def report_table(headers: list[str], rows: list[list[str]]) -> list[str]:
-    return [
-        "| " + " | ".join(headers) + " |",
-        "| " + " | ".join("---" for _ in headers) + " |",
-        *["| " + " | ".join(row) + " |" for row in rows],
-    ]
-
-
-def report_date(value: object, fallback: object = None) -> str:
-    parsed = parse_timestamp(value) or parse_timestamp(fallback)
-    return parsed.strftime("%Y-%m-%d") if parsed else "unknown"
-
-
-def report_timestamp(value: object) -> str:
-    parsed = parse_timestamp(value)
-    return parsed.strftime("%Y-%m-%d %H:%M UTC") if parsed else "unknown"
-
-
-def decision_payload(controls: dict[str, Any], available: bool = True) -> dict[str, Any]:
-    stored = controls.get("decision")
-    if not isinstance(stored, dict):
-        stored = {}
-    value = stored.get("value")
-    reason = stored.get("reason")
-    recorded_at = stored.get("recorded_at")
-    return {
-        "available": available,
-        "value": value if available and value in DECISION_VALUES else None,
-        "reason": reason if available and reason in DECISION_REASONS else None,
-        "recorded_at": str(recorded_at) if available and recorded_at else None,
-    }
-
-
-def report_number(value: object) -> str:
-    return f"{int(value):,}" if value is not None else "unavailable"
-
-
-def report_percent(value: object) -> str:
-    return f"{float(value) * 100:.1f}%" if value is not None else "unavailable"
-
-
-def report_clip(value: object, limit: int = 96) -> str:
-    text = " ".join(str(value or "").strip().split()).replace("|", "\\|")
-    return text if len(text) <= limit else text[: limit - 1] + "…"
-
-
-def report_table(headers: list[str], rows: list[list[str]]) -> list[str]:
-    return [
-        "| " + " | ".join(headers) + " |",
-        "| " + " | ".join("---" for _ in headers) + " |",
-        *["| " + " | ".join(row) + " |" for row in rows],
-    ]
-
-
-def report_date(value: object, fallback: object = None) -> str:
-    parsed = parse_timestamp(value) or parse_timestamp(fallback)
-    return parsed.strftime("%Y-%m-%d") if parsed else "unknown"
-
-
-def report_timestamp(value: object) -> str:
-    parsed = parse_timestamp(value)
-    return parsed.strftime("%Y-%m-%d %H:%M UTC") if parsed else "unknown"
-
-
-@dataclass
-class ParserState:
-    session_id: str = ""
-    session_started_at: str | None = None
-    offset: int = 0
-    file_device: int | None = None
-    file_inode: int | None = None
-    partial_line: str = ""
-    turn_in_progress: bool = False
-    current_user_messages: list[str] = field(default_factory=list)
-    current_tool_calls: int = 0
-    current_helpers: list[str] = field(default_factory=list)
-    current_commands: list[str] = field(default_factory=list)
-    current_tool_details: list[dict[str, str]] = field(default_factory=list)
-    current_total_token_usage: dict[str, int] = field(default_factory=dict)
-    last_token_usage: dict[str, int] = field(default_factory=dict)
-    previous_completed_token_usage: dict[str, int] = field(default_factory=dict)
-    model_context_window: int | None = None
-    current_turn_started_at: str | None = None
-    current_first_response_at: str | None = None
-    telemetry_availability: dict[str, bool] = field(default_factory=lambda: {
-        "tokens": True,
-        "cached_input_tokens": True,
-        "reasoning_output_tokens": True,
-        "context_window": True,
-        "child_agents": True,
-        "turn_timing": True,
-    })
-    turns: list[dict[str, Any]] = field(default_factory=list)
-
-    @classmethod
-    def from_json(cls, payload: dict[str, Any]) -> "ParserState":
-        allowed = cls.__dataclass_fields__.keys()
-        return cls(**{key: value for key, value in payload.items() if key in allowed})
-
-
-class IncrementalRolloutParser:
-    def __init__(self, rollout: Path, category_config: dict[str, Any], state: ParserState | None = None, detect_helpers=None):
-        self.rollout = rollout
-        self.category_config = category_config
-        self.state = state or ParserState()
-        self.detect_helpers = detect_helpers or detect_helper_scripts
-
-    def update(self) -> ParserState:
-        stat = self.rollout.stat()
-        identity_changed = (
-            self.state.file_device is not None
-            and (self.state.file_device != stat.st_dev or self.state.file_inode != stat.st_ino)
-        )
-        if identity_changed or stat.st_size < self.state.offset:
-            self.state = ParserState()
-
-        self.state.file_device = stat.st_dev
-        self.state.file_inode = stat.st_ino
-        with self.rollout.open("rb") as handle:
-            handle.seek(self.state.offset)
-            chunk = handle.read()
-            self.state.offset = handle.tell()
-
-        text = self.state.partial_line + chunk.decode("utf-8", errors="replace")
-        lines = text.splitlines(keepends=True)
-        self.state.partial_line = ""
-        if lines and not lines[-1].endswith(("\n", "\r")):
-            self.state.partial_line = lines.pop()
-        for line in lines:
-            try:
-                event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            self._consume(event)
-        return self.state
-
-    def _consume(self, event: dict[str, Any]) -> None:
-        payload = event.get("payload")
-        if not isinstance(payload, dict):
-            payload = {}
-        event_kind = event.get("type")
-        event_timestamp = str(event.get("timestamp") or "") or None
-        if event_kind == "session_meta":
-            self.state.session_id = str(payload.get("id") or self.rollout.stem)
-            self.state.session_started_at = str(payload.get("timestamp") or "") or None
-            return
-        if event_kind == "response_item":
-            is_user_message = payload.get("type") == "message" and payload.get("role") == "user"
-            if self.state.turn_in_progress and self.state.current_first_response_at is None and not is_user_message:
-                self.state.current_first_response_at = event_timestamp
-            if payload.get("type") == "message" and payload.get("role") == "user":
-                user_text = extract_user_text(payload)
-                if user_text:
-                    self.state.current_user_messages.append(user_text)
-            elif payload.get("type") in {"function_call", "custom_tool_call"}:
-                self.state.current_tool_calls += 1
-                raw_arguments = str(payload.get("arguments") or payload.get("input") or "")
-                self.state.current_tool_details.append({
-                    "name": descriptive_tool_name(payload.get("name") or payload.get("type"), raw_arguments),
-                    "arguments": raw_arguments,
-                })
-                for command in extract_tool_commands(raw_arguments):
-                    self.state.current_commands.append(command)
-                    self.state.current_helpers.extend(self.detect_helpers(command))
-            return
-        if event_kind != "event_msg":
-            return
-        if payload.get("type") == "token_count":
-            info = payload.get("info")
-            if isinstance(info, dict):
-                self.state.current_total_token_usage = normalize_token_usage(info.get("total_token_usage"))
-                self.state.last_token_usage = normalize_token_usage(info.get("last_token_usage"))
-                try:
-                    self.state.model_context_window = int(info.get("model_context_window") or 0) or None
-                except (TypeError, ValueError):
-                    self.state.model_context_window = None
-        elif payload.get("type") == "task_started":
-            self.state.turn_in_progress = True
-            self.state.current_user_messages = []
-            self.state.current_tool_calls = 0
-            self.state.current_helpers = []
-            self.state.current_commands = []
-            self.state.current_tool_details = []
-            self.state.current_turn_started_at = event_timestamp
-            self.state.current_first_response_at = None
-        elif payload.get("type") == "task_complete":
-            user_message = "\n".join(self.state.current_user_messages).strip()
-            agent_message = str(payload.get("last_agent_message") or "")
-            summary = TurnSummary(
-                turn_index=len(self.state.turns) + 1,
-                user_message=user_message,
-                last_agent_message=agent_message,
-                category=classify_turn(
-                    user_message,
-                    agent_message,
-                    self.state.current_tool_calls,
-                    self.category_config,
-                    str(self.state.turns[-1].get("category")) if self.state.turns else None,
-                ),
-                tool_call_count=self.state.current_tool_calls,
-                helper_invocations=tuple(self.state.current_helpers),
-            )
-            turn_payload = summary.as_json()
-            turn_payload["helper_invocations"] = list(summary.helper_invocations)
-            turn_payload["commands"] = list(dict.fromkeys(self.state.current_commands))
-            turn_payload["tool_calls"] = list(self.state.current_tool_details)
-            turn_payload["token_usage"] = subtract_token_usage(
-                self.state.current_total_token_usage,
-                self.state.previous_completed_token_usage,
-            )
-            turn_payload["context_used_tokens"] = int(self.state.last_token_usage.get("input_tokens") or 0)
-            turn_payload["context_window_tokens"] = self.state.model_context_window
-            started = parse_timestamp(self.state.current_turn_started_at)
-            first = parse_timestamp(self.state.current_first_response_at)
-            completed = parse_timestamp(event_timestamp)
-            turn_payload["duration_ms"] = max(0, int((completed - started).total_seconds() * 1000)) if started and completed else None
-            turn_payload["ttft_ms"] = max(0, int((first - started).total_seconds() * 1000)) if started and first else None
-            turn_payload["completed_at"] = event_timestamp
-            self.state.turns.append(turn_payload)
-            self.state.previous_completed_token_usage = dict(self.state.current_total_token_usage)
-            self.state.turn_in_progress = False
-            self.state.current_user_messages = []
-            self.state.current_tool_calls = 0
-            self.state.current_helpers = []
-            self.state.current_commands = []
-            self.state.current_tool_details = []
-            self.state.current_turn_started_at = None
-            self.state.current_first_response_at = None
-
-
-class SessionSource:
-    name = "unknown"
-
-    def __init__(self, root: Path, detect_helpers):
-        self.root = root
-        self.detect_helpers = detect_helpers
-
-    def files(self, since: datetime | None) -> list[Path]:
-        raise NotImplementedError
-
-    def metadata(self, path: Path) -> SessionMetadata:
-        raise NotImplementedError
-
-    def latest(self, since: datetime | None) -> Path:
-        candidates = [path for path in self.files(since) if self.metadata(path).session_type != "subagent"]
-        if not candidates:
-            raise OSError(f"No {self.name} session files found under {self.root}")
-        return candidates[-1]
-
-    def parse(self, path: Path, category_config: dict[str, Any], state: ParserState | None) -> ParserState:
-        raise NotImplementedError
-
-    def children(self, parent_id: str, since: datetime | None) -> dict[str, Any]:
-        return {"available": False, "active": None, "completed": None, "items": []}
-
-    def repository(self, path: Path) -> str | None:
-        return None
-
-
-class CodexSessionSource(SessionSource):
-    name = "codex"
-
-    def files(self, since: datetime | None) -> list[Path]:
-        return find_rollout_files(self.root, since)
-
-    def metadata(self, path: Path) -> SessionMetadata:
-        return read_session_metadata(path)
-
-    def parse(self, path: Path, category_config: dict[str, Any], state: ParserState | None) -> ParserState:
-        return IncrementalRolloutParser(path, category_config, state, self.detect_helpers).update()
-
-    def repository(self, path: Path) -> str | None:
-        try:
-            with path.open("r", encoding="utf-8") as handle:
-                for line in handle:
-                    event = json.loads(line)
-                    if event.get("type") == "session_meta" and isinstance(event.get("payload"), dict):
-                        cwd = event["payload"].get("cwd")
-                        return repository_name(cwd) if cwd else None
-        except (OSError, json.JSONDecodeError):
-            pass
-        return None
-
-    def children(self, parent_id: str, since: datetime | None) -> dict[str, Any]:
-        result = child_activity(self.root, parent_id, since)
-        result["available"] = True
-        return result
-
-
-def claude_text(content: object) -> str:
-    if isinstance(content, str):
-        return content.strip()
-    if not isinstance(content, list):
-        return ""
-    return "\n".join(
-        str(block.get("text") or "").strip()
-        for block in content
-        if isinstance(block, dict) and block.get("type") == "text" and block.get("text")
-    ).strip()
-
-
-class ClaudeSessionSource(SessionSource):
-    name = "claude"
-
-    def files(self, since: datetime | None) -> list[Path]:
-        paths = sorted(self.root.expanduser().rglob("*.jsonl"), key=lambda path: (path.stat().st_mtime, str(path)))
-        if since is not None:
-            paths = [path for path in paths if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) >= since]
-        return paths
-
-    def metadata(self, path: Path) -> SessionMetadata:
-        first: dict[str, Any] = {}
-        try:
-            with path.open("r", encoding="utf-8") as handle:
-                for line in handle:
-                    event = json.loads(line)
-                    if event.get("type") in {"user", "assistant"}:
-                        first = event
-                        break
-        except (OSError, json.JSONDecodeError):
-            pass
-        is_child = "subagents" in path.parts or bool(first.get("agentId") or first.get("isSidechain"))
-        parent_id = str(first.get("sessionId") or "") or (path.parent.parent.name if is_child else None)
-        session_id = str(first.get("agentId") or (path.stem if is_child else first.get("sessionId")) or path.stem)
-        timestamp = parse_timestamp(first.get("timestamp"))
-        return SessionMetadata(
-            session_id=session_id,
-            timestamp=timestamp,
-            session_type="subagent" if is_child else "primary",
-            source="claude",
-            parent_session_id=parent_id if is_child else None,
-            agent_path=str(first.get("agentName") or first.get("agentId") or "") or None,
-            agent_depth=1 if is_child else None,
-        )
-
-    def parse(self, path: Path, category_config: dict[str, Any], state: ParserState | None) -> ParserState:
-        # Claude records do not expose Codex byte-offset semantics consistently; rebuild from the
-        # source file so prompt/tool-result records can be normalized deterministically.
-        parsed = ParserState(telemetry_availability={
-            "tokens": True,
-            "cached_input_tokens": True,
-            "reasoning_output_tokens": False,
-            "context_window": False,
-            "child_agents": True,
-            "turn_timing": False,
-        })
-        metadata = self.metadata(path)
-        parsed.session_id = metadata.session_id
-        parsed.session_started_at = metadata.timestamp.isoformat().replace("+00:00", "Z") if metadata.timestamp else None
-        current_prompt = ""
-        assistant_text = ""
-        tool_calls = 0
-        helpers: list[str] = []
-        commands: list[str] = []
-        tool_details: list[dict[str, str]] = []
-        turn_usage = {field: 0 for field in TOKEN_FIELDS}
-
-        def finish() -> None:
-            nonlocal current_prompt, assistant_text, tool_calls, helpers, commands, tool_details, turn_usage
-            if not current_prompt:
-                return
-            summary = TurnSummary(
-                turn_index=len(parsed.turns) + 1,
-                user_message=current_prompt,
-                last_agent_message=assistant_text,
-                category=classify_turn(
-                    current_prompt,
-                    assistant_text,
-                    tool_calls,
-                    category_config,
-                    str(parsed.turns[-1].get("category")) if parsed.turns else None,
-                ),
-                tool_call_count=tool_calls,
-                helper_invocations=tuple(dict.fromkeys(helpers)),
-            )
-            item = summary.as_json()
-            item["helper_invocations"] = list(summary.helper_invocations)
-            item["commands"] = list(dict.fromkeys(commands))
-            item["tool_calls"] = list(tool_details)
-            item["token_usage"] = dict(turn_usage)
-            item["context_used_tokens"] = None
-            item["context_window_tokens"] = None
-            parsed.turns.append(item)
-            current_prompt, assistant_text, tool_calls, helpers, commands, tool_details = "", "", 0, [], [], []
-            turn_usage = {field: 0 for field in TOKEN_FIELDS}
-
-        with path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                message = event.get("message") if isinstance(event.get("message"), dict) else {}
-                content = message.get("content", [])
-                if event.get("type") == "user":
-                    text_value = claude_text(content)
-                    if text_value and event.get("promptId"):
-                        if current_prompt:
-                            finish()
-                        current_prompt = text_value
-                        parsed.turn_in_progress = True
-                    continue
-                if event.get("type") != "assistant" or not current_prompt:
-                    continue
-                text_value = claude_text(content)
-                if text_value:
-                    assistant_text = text_value
-                if isinstance(content, list):
-                    for block in content:
-                        if not isinstance(block, dict) or block.get("type") != "tool_use":
-                            continue
-                        tool_calls += 1
-                        raw = json.dumps(block.get("input") or {})
-                        tool_details.append({"name": str(block.get("name") or "tool"), "arguments": raw})
-                        for command in extract_tool_commands(raw):
-                            commands.append(command)
-                            helpers.extend(self.detect_helpers(command))
-                usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
-                input_tokens = int(usage.get("input_tokens") or 0)
-                cached = int(usage.get("cache_read_input_tokens") or 0)
-                cache_creation = int(usage.get("cache_creation_input_tokens") or 0)
-                output = int(usage.get("output_tokens") or 0)
-                turn_usage["input_tokens"] += input_tokens + cached + cache_creation
-                turn_usage["cached_input_tokens"] += cached
-                turn_usage["output_tokens"] += output
-                turn_usage["total_tokens"] += input_tokens + cached + cache_creation + output
-                if message.get("stop_reason") in {"end_turn", "stop_sequence"}:
-                    finish()
-                    parsed.turn_in_progress = False
-        parsed.current_total_token_usage = {
-            field: sum(int(turn.get("token_usage", {}).get(field) or 0) for turn in parsed.turns)
-            for field in TOKEN_FIELDS
-        }
-        parsed.offset = path.stat().st_size
-        return parsed
-
-    def repository(self, path: Path) -> str | None:
-        try:
-            with path.open("r", encoding="utf-8") as handle:
-                for line in handle:
-                    event = json.loads(line)
-                    cwd = event.get("cwd")
-                    if cwd:
-                        return repository_name(cwd)
-        except (OSError, json.JSONDecodeError):
-            pass
-        return None
-
-    def children(self, parent_id: str, since: datetime | None) -> dict[str, Any]:
-        items: list[dict[str, Any]] = []
-        for path in self.files(since):
-            metadata = self.metadata(path)
-            if metadata.session_type != "subagent" or metadata.parent_session_id != parent_id:
-                continue
-            state = self.parse(path, {"categories": [], "fallback_category": "other"}, None)
-            items.append({
-                "id": metadata.session_id,
-                "path": metadata.agent_path,
-                "depth": metadata.agent_depth,
-                "status": "active" if state.turn_in_progress else "completed",
-                "completed_turns": len(state.turns),
-            })
-        return {
-            "available": True,
-            "active": sum(item["status"] == "active" for item in items),
-            "completed": sum(item["status"] == "completed" for item in items),
-            "items": items,
-        }
-
-
-class GeminiSessionSource(SessionSource):
-    name = "gemini"
-
-    def files(self, since: datetime | None) -> list[Path]:
-        paths = sorted(self.root.expanduser().rglob("session-*.json"), key=lambda path: (path.stat().st_mtime, str(path)))
-        if since is not None:
-            paths = [path for path in paths if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) >= since]
-        return paths
-
-    def _document(self, path: Path) -> dict[str, Any]:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        return payload if isinstance(payload, dict) else {}
-
-    def metadata(self, path: Path) -> SessionMetadata:
-        try:
-            document = self._document(path)
-        except (OSError, json.JSONDecodeError):
-            document = {}
-        return SessionMetadata(
-            session_id=str(document.get("sessionId") or path.stem),
-            timestamp=parse_timestamp(document.get("startTime")),
-            session_type="primary",
-            source="gemini",
-        )
-
-    def repository(self, path: Path) -> str | None:
-        marker = path.parent.parent / ".project_root"
-        try:
-            return repository_name(marker.read_text(encoding="utf-8").strip())
-        except OSError:
-            return None
-
-    def parse(self, path: Path, category_config: dict[str, Any], state: ParserState | None) -> ParserState:
-        document = self._document(path)
-        metadata = self.metadata(path)
-        parsed = ParserState(telemetry_availability={
-            "tokens": True,
-            "cached_input_tokens": True,
-            "reasoning_output_tokens": True,
-            "context_window": False,
-            "child_agents": False,
-            "turn_timing": False,
-        })
-        parsed.session_id = metadata.session_id
-        parsed.session_started_at = str(document.get("startTime") or "") or None
-        prompt = ""
-        responses: list[str] = []
-        tool_calls = 0
-        helpers: list[str] = []
-        commands: list[str] = []
-        tool_details: list[dict[str, str]] = []
-        usage = {field: 0 for field in TOKEN_FIELDS}
-
-        def finish() -> None:
-            nonlocal prompt, responses, tool_calls, helpers, commands, tool_details, usage
-            if not prompt:
-                return
-            answer = "\n".join(responses)
-            summary = TurnSummary(
-                turn_index=len(parsed.turns) + 1,
-                user_message=prompt,
-                last_agent_message=answer,
-                category=classify_turn(
-                    prompt,
-                    answer,
-                    tool_calls,
-                    category_config,
-                    str(parsed.turns[-1].get("category")) if parsed.turns else None,
-                ),
-                tool_call_count=tool_calls,
-                helper_invocations=tuple(dict.fromkeys(helpers)),
-            )
-            item = summary.as_json()
-            item["helper_invocations"] = list(summary.helper_invocations)
-            item["commands"] = list(dict.fromkeys(commands))
-            item["tool_calls"] = list(tool_details)
-            item["token_usage"] = dict(usage)
-            item["context_used_tokens"] = None
-            item["context_window_tokens"] = None
-            parsed.turns.append(item)
-            prompt, responses, tool_calls, helpers, commands, tool_details = "", [], 0, [], [], []
-            usage = {field: 0 for field in TOKEN_FIELDS}
-
-        messages = document.get("messages") if isinstance(document.get("messages"), list) else []
-        for message in messages:
-            if not isinstance(message, dict):
-                continue
-            if message.get("type") == "user":
-                if prompt:
-                    finish()
-                prompt = str(message.get("content") or "").strip()
-                parsed.turn_in_progress = bool(prompt)
-                continue
-            if message.get("type") != "gemini" or not prompt:
-                continue
-            content = str(message.get("content") or "").strip()
-            if content:
-                responses.append(content)
-            for tool in message.get("toolCalls") or []:
-                if not isinstance(tool, dict):
-                    continue
-                tool_calls += 1
-                tool_details.append({"name": str(tool.get("name") or "tool"), "arguments": json.dumps(tool.get("args") or {})})
-                for command in extract_tool_commands(json.dumps(tool.get("args") or {})):
-                    commands.append(command)
-                    helpers.extend(self.detect_helpers(command))
-            tokens = message.get("tokens") if isinstance(message.get("tokens"), dict) else {}
-            usage["input_tokens"] += int(tokens.get("input") or 0)
-            usage["cached_input_tokens"] += int(tokens.get("cached") or 0)
-            usage["output_tokens"] += int(tokens.get("output") or 0)
-            usage["reasoning_output_tokens"] += int(tokens.get("thoughts") or 0)
-            usage["total_tokens"] += int(tokens.get("total") or 0)
-        if prompt and (responses or tool_calls):
-            finish()
-            parsed.turn_in_progress = False
-        parsed.current_total_token_usage = {
-            field: sum(int(turn.get("token_usage", {}).get(field) or 0) for turn in parsed.turns)
-            for field in TOKEN_FIELDS
-        }
-        parsed.offset = path.stat().st_size
-        return parsed
-
-
-class JunieSessionSource(SessionSource):
-    name = "junie"
-
-    def files(self, since: datetime | None) -> list[Path]:
-        paths = sorted(self.root.expanduser().glob("session-*/events.jsonl"), key=lambda path: (path.stat().st_mtime, str(path)))
-        index_path = self.root.expanduser() / "index.jsonl"
-        matching_ids: set[str] = set()
-        try:
-            for line in index_path.read_text(encoding="utf-8").splitlines():
-                record = json.loads(line)
-                if str(record.get("projectDir") or "") == str(Path.cwd().resolve()):
-                    matching_ids.add(str(record.get("sessionId") or ""))
-        except (OSError, json.JSONDecodeError):
-            pass
-        if matching_ids:
-            paths = [path for path in paths if path.parent.name in matching_ids]
-        if since is not None:
-            paths = [path for path in paths if datetime.fromtimestamp(path.stat().st_mtime, timezone.utc) >= since]
-        return paths
-
-    def metadata(self, path: Path) -> SessionMetadata:
-        return SessionMetadata(
-            session_id=path.parent.name,
-            timestamp=datetime.fromtimestamp(path.stat().st_ctime, timezone.utc),
-            session_type="primary",
-            source="junie",
-        )
-
-    def repository(self, path: Path) -> str | None:
-        try:
-            for line in (self.root / "index.jsonl").read_text(encoding="utf-8").splitlines():
-                record = json.loads(line)
-                if str(record.get("sessionId") or "") == path.parent.name:
-                    project_dir = record.get("projectDir")
-                    return repository_name(project_dir) if project_dir else None
-        except (OSError, json.JSONDecodeError):
-            pass
-        return None
-
-    def parse(self, path: Path, category_config: dict[str, Any], state: ParserState | None) -> ParserState:
-        metadata = self.metadata(path)
-        parsed = ParserState(telemetry_availability={
-            "tokens": True,
-            "cached_input_tokens": True,
-            "reasoning_output_tokens": False,
-            "context_window": False,
-            "child_agents": False,
-            "turn_timing": False,
-        })
-        parsed.session_id = metadata.session_id
-        parsed.session_started_at = metadata.timestamp.isoformat().replace("+00:00", "Z") if metadata.timestamp else None
-        prompt = ""
-        answer = ""
-        tool_ids: set[str] = set()
-        helpers: list[str] = []
-        commands: list[str] = []
-        tool_details: list[dict[str, str]] = []
-        usage = {field: 0 for field in TOKEN_FIELDS}
-
-        def finish() -> None:
-            nonlocal prompt, answer, tool_ids, helpers, commands, tool_details, usage
-            if not prompt:
-                return
-            summary = TurnSummary(
-                turn_index=len(parsed.turns) + 1,
-                user_message=prompt,
-                last_agent_message=answer,
-                category=classify_turn(
-                    prompt,
-                    answer,
-                    len(tool_ids),
-                    category_config,
-                    str(parsed.turns[-1].get("category")) if parsed.turns else None,
-                ),
-                tool_call_count=len(tool_ids),
-                helper_invocations=tuple(dict.fromkeys(helpers)),
-            )
-            item = summary.as_json()
-            item["helper_invocations"] = list(summary.helper_invocations)
-            item["commands"] = list(dict.fromkeys(commands))
-            item["tool_calls"] = list(tool_details)
-            item["token_usage"] = dict(usage)
-            item["context_used_tokens"] = None
-            item["context_window_tokens"] = None
-            parsed.turns.append(item)
-            prompt, answer, tool_ids, helpers, commands, tool_details = "", "", set(), [], [], []
-            usage = {field: 0 for field in TOKEN_FIELDS}
-
-        with path.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                try:
-                    event = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                kind = event.get("kind")
-                if kind == "UserPromptEvent":
-                    if prompt:
-                        finish()
-                    prompt = str(event.get("presentablePrompt") or event.get("prompt") or "").strip()
-                    parsed.turn_in_progress = bool(prompt)
-                    continue
-                if kind == "TaskState" and event.get("state") == "COMPLETED":
-                    finish()
-                    parsed.turn_in_progress = False
-                    continue
-                agent_event = event.get("event", {}).get("agentEvent") if isinstance(event.get("event"), dict) else None
-                if not isinstance(agent_event, dict) or not prompt:
-                    continue
-                agent_kind = agent_event.get("kind")
-                if agent_kind in {"ResultBlockUpdatedEvent", "MarkdownBlockUpdatedEvent"}:
-                    value = str(agent_event.get("result") or agent_event.get("text") or "").strip()
-                    if value:
-                        answer = value
-                if agent_kind in {"TerminalBlockUpdatedEvent", "ToolBlockUpdatedEvent", "ViewFilesBlockUpdatedEvent"}:
-                    tool_id = str(agent_event.get("stepId") or f"{agent_kind}:{len(tool_ids)}")
-                    if tool_id not in tool_ids:
-                        tool_details.append({"name": agent_kind.removesuffix("BlockUpdatedEvent"), "arguments": json.dumps({key: agent_event[key] for key in ("command", "path", "paths") if key in agent_event})})
-                    tool_ids.add(tool_id)
-                    command = str(agent_event.get("command") or "")
-                    if command:
-                        commands.append(command)
-                        helpers.extend(self.detect_helpers(command))
-                if agent_kind == "LlmResponseMetadataEvent":
-                    model_usage = agent_event.get("modelUsage") if isinstance(agent_event.get("modelUsage"), list) else []
-                    for model in model_usage:
-                        if not isinstance(model, dict):
-                            continue
-                        fresh = int(model.get("inputTokens") or 0)
-                        cached = int(model.get("cacheInputTokens") or 0)
-                        created = int(model.get("cacheCreateTokens") or 0)
-                        output = int(model.get("outputTokens") or 0)
-                        usage["input_tokens"] += fresh + cached + created
-                        usage["cached_input_tokens"] += cached
-                        usage["output_tokens"] += output
-                        usage["total_tokens"] += fresh + cached + created + output
-        parsed.current_total_token_usage = {
-            field: sum(int(turn.get("token_usage", {}).get(field) or 0) for turn in parsed.turns)
-            for field in TOKEN_FIELDS
-        }
-        parsed.offset = path.stat().st_size
-        return parsed
-TOKEN_FIELDS = (
-    "input_tokens",
-    "cached_input_tokens",
-    "output_tokens",
-    "reasoning_output_tokens",
-    "total_tokens",
-)
-
-
-def normalize_token_usage(value: object) -> dict[str, int]:
-    source = value if isinstance(value, dict) else {}
-    return {field: max(0, int(source.get(field) or 0)) for field in TOKEN_FIELDS}
-
-
-def subtract_token_usage(current: dict[str, int], previous: dict[str, int]) -> dict[str, int]:
-    return {
-        field: max(0, int(current.get(field) or 0) - int(previous.get(field) or 0))
-        for field in TOKEN_FIELDS
-    }
-
-
-def token_payload(state: ParserState) -> dict[str, Any]:
-    availability = dict(state.telemetry_availability)
-    totals = normalize_token_usage(state.current_total_token_usage)
-    latest = normalize_token_usage(state.last_token_usage)
-    totals["uncached_input_tokens"] = max(0, totals["input_tokens"] - totals["cached_input_tokens"])
-    latest["uncached_input_tokens"] = max(0, latest["input_tokens"] - latest["cached_input_tokens"])
-    context_window = state.model_context_window
-    context_used = latest["input_tokens"]
-    trend: list[dict[str, Any]] = []
-    for turn in state.turns:
-        usage = normalize_token_usage(turn.get("token_usage"))
-        usage["uncached_input_tokens"] = max(
-            0,
-            usage["input_tokens"] - usage["cached_input_tokens"],
-        )
-        window = turn.get("context_window_tokens")
-        used = int(turn.get("context_used_tokens") or 0)
-        trend.append({
-            "turn": int(turn.get("turn_index") or len(trend) + 1),
-            "category": str(turn.get("category") or "other"),
-            **usage,
-            "context_used_tokens": used,
-            "context_window_tokens": int(window) if window else None,
-            "context_used_ratio": round(used / int(window), 4) if window else None,
-        })
-    payload = {
-        "availability": availability,
-        "session": totals,
-        "latest_model_call": latest,
-        "context": {
-            "used_tokens": context_used,
-            "window_tokens": context_window,
-            "used_ratio": round(context_used / context_window, 4) if context_window else None,
-        },
-        "trend": trend,
-    }
-    if not availability.get("tokens", True):
-        payload["session"] = {key: None for key in totals}
-        payload["latest_model_call"] = {key: None for key in latest}
-        payload["trend"] = []
-    else:
-        if not availability.get("cached_input_tokens", True):
-            for bucket in (payload["session"], payload["latest_model_call"]):
-                bucket["cached_input_tokens"] = None
-                bucket["uncached_input_tokens"] = None
-            for point in payload["trend"]:
-                point["cached_input_tokens"] = None
-                point["uncached_input_tokens"] = None
-        if not availability.get("reasoning_output_tokens", True):
-            payload["session"]["reasoning_output_tokens"] = None
-            payload["latest_model_call"]["reasoning_output_tokens"] = None
-            for point in payload["trend"]:
-                point["reasoning_output_tokens"] = None
-    if not availability.get("context_window", True):
-        payload["context"] = {"used_tokens": None, "window_tokens": None, "used_ratio": None}
-        for point in payload["trend"]:
-            point["context_used_tokens"] = None
-            point["context_window_tokens"] = None
-            point["context_used_ratio"] = None
-    return payload
-
-
-def analytics_payload(state: ParserState) -> dict[str, Any]:
-    categories: dict[str, dict[str, Any]] = {}
-    diagnostics: list[dict[str, Any]] = []
-    for turn in state.turns:
-        category = str(turn.get("category") or "other")
-        usage = normalize_token_usage(turn.get("token_usage"))
-        uncached = max(0, usage["input_tokens"] - usage["cached_input_tokens"])
-        bucket = categories.setdefault(category, {
-            "turns": 0,
-            "total_tokens": 0,
-            "uncached_input_tokens": 0,
-            "output_tokens": 0,
-            "cached_input_tokens": 0,
-            "input_tokens": 0,
-        })
-        bucket["turns"] += 1
-        bucket["total_tokens"] += usage["total_tokens"]
-        bucket["uncached_input_tokens"] += uncached
-        bucket["output_tokens"] += usage["output_tokens"]
-        bucket["cached_input_tokens"] += usage["cached_input_tokens"]
-        bucket["input_tokens"] += usage["input_tokens"]
-        tool_count = int(turn.get("tool_call_count") or 0)
-        tool_names = [str(item.get("name") or "tool") for item in turn.get("tool_calls", []) if isinstance(item, dict)]
-        if len(tool_names) < tool_count:
-            command_count = min(len(turn.get("commands") or []), tool_count - len(tool_names))
-            tool_names.extend(["command"] * command_count)
-            tool_names.extend(["unidentified tool"] * (tool_count - len(tool_names)))
-        diagnostics.append({
-            "turn": int(turn.get("turn_index") or len(diagnostics) + 1),
-            "category": category,
-            "total_tokens": usage["total_tokens"],
-            "uncached_input_tokens": uncached,
-            "cache_ratio": round(usage["cached_input_tokens"] / usage["input_tokens"], 4) if usage["input_tokens"] else None,
-            "tool_calls": tool_count,
-            "tool_names": tool_names,
-            "duration_ms": turn.get("duration_ms"),
-            "ttft_ms": turn.get("ttft_ms"),
-        })
-    for bucket in categories.values():
-        bucket["cache_ratio"] = round(bucket["cached_input_tokens"] / bucket["input_tokens"], 4) if bucket["input_tokens"] else None
-        del bucket["cached_input_tokens"]
-        del bucket["input_tokens"]
-    totals = normalize_token_usage(state.current_total_token_usage)
-    return {
-        "average_cache_ratio": round(totals["cached_input_tokens"] / totals["input_tokens"], 4) if totals["input_tokens"] else None,
-        "unique_helpers": len({helper for turn in state.turns for helper in turn.get("helper_invocations", [])}),
-        "category_costs": categories,
-        "turn_diagnostics": diagnostics,
-        "timing_available": bool(state.telemetry_availability.get("turn_timing")),
-    }
-
-
-def infer_phase_history(turns: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    history: list[dict[str, Any]] = []
-    categories = [str(turn.get("category") or "other") for turn in turns]
-    for index, category in enumerate(categories):
-        phase = PHASE_LABELS.get(category, "Other")
-        previous = history[-1]["name"] if history else None
-        next_phase = PHASE_LABELS.get(categories[index + 1], "Other") if index + 1 < len(categories) else None
-        if phase in INCIDENTAL_PHASES and previous and next_phase == previous:
-            history[-1]["end_turn"] = index + 1
-            history[-1]["evidence"].append(category)
-            continue
-        if previous == phase:
-            history[-1]["end_turn"] = index + 1
-            history[-1]["evidence"].append(category)
-            continue
-        history.append({
-            "name": phase,
-            "start_turn": index + 1,
-            "end_turn": index + 1,
-            "confidence": "likely",
-            "evidence": [category],
-        })
-    return history
-
-
-def apply_phase_edits(phases: list[dict[str, Any]], controls: dict[str, Any]) -> list[dict[str, Any]]:
-    edited = [dict(phase, evidence=list(phase["evidence"])) for phase in phases]
-    names = controls.get("phase_names")
-    if isinstance(names, dict):
-        for index_raw, name in names.items():
-            try:
-                index = int(index_raw)
-            except (TypeError, ValueError):
-                continue
-            clean_name = str(name).strip()[:60]
-            if clean_name and 0 <= index < len(edited):
-                edited[index]["name"] = clean_name
-                edited[index]["confidence"] = "confirmed"
-    merges = controls.get("phase_merges")
-    merge_indexes = sorted(
-        {
-            int(value)
-            for value in (merges if isinstance(merges, list) else [])
-            if str(value).isdigit() and int(value) > 0
-        },
-        reverse=True,
-    )
-    for index in merge_indexes:
-        if index >= len(edited):
-            continue
-        previous = edited[index - 1]
-        current = edited[index]
-        previous["end_turn"] = current["end_turn"]
-        previous["evidence"].extend(current["evidence"])
-        previous["confidence"] = "confirmed"
-        edited.pop(index)
-    return edited
-
-
-def normalized_thresholds(value: object) -> dict[str, float | int]:
-    supplied = value if isinstance(value, dict) else {}
-    result: dict[str, float | int] = dict(DEFAULT_THRESHOLDS)
-    integer_fields = ("turns", "categories", "helper_min_turns", "phases")
-    ratio_fields = ("helper_coverage", "context_ratio")
-    for field in integer_fields:
-        try:
-            result[field] = max(1, min(1000, int(supplied.get(field, result[field]))))
-        except (TypeError, ValueError):
-            pass
-    for field in ratio_fields:
-        try:
-            result[field] = max(0.0, min(1.0, float(supplied.get(field, result[field]))))
-        except (TypeError, ValueError):
-            pass
-    return result
-
-
-def normalized_semantic_policy(value: object) -> dict[str, list[str]]:
-    supplied = value if isinstance(value, dict) else {}
-    result: dict[str, list[str]] = {}
-    for field, defaults in DEFAULT_SEMANTIC_POLICY.items():
-        patterns = supplied.get(field, defaults)
-        if not isinstance(patterns, list):
-            patterns = defaults
-        result[field] = [str(pattern) for pattern in patterns if str(pattern).strip()]
-    return result
-
-
-def semantic_workflow_evidence(
-    turns: list[dict[str, Any]],
-    policy: dict[str, list[str]] | None = None,
-) -> dict[str, Any]:
-    rules = normalized_semantic_policy(policy)
-    text = "\n".join(
-        str(value)
-        for turn in turns
-        for value in [turn.get("user_message") or "", *(turn.get("commands") or [])]
-        if value
-    )
-
-    def matches(patterns: list[str]) -> list[str]:
-        found: list[str] = []
-        for pattern in patterns:
-            try:
-                for match in re.finditer(pattern, text):
-                    value = (match.group(1) if match.lastindex else match.group(0)).strip(" `\t\r\n.,;:")
-                    if value:
-                        found.append(value)
-            except re.error:
-                continue
-        return list(dict.fromkeys(found))
-
-    return {
-        "owner_seams": matches(rules["owner_patterns"]),
-        "deliverable_clusters": matches(rules["deliverable_patterns"]),
-        "branch_worktree_seams": matches(rules["branch_patterns"]),
-        "unambiguous_next_action": None,
-        "unresolved_decision_seams": None,
-        "compaction_loss_evidence": None,
-    }
-
-
-def helper_recommendation_payload(
-    turns: list[dict[str, Any]],
-    configured: object,
-    semantic_policy: dict[str, list[str]] | None = None,
-) -> dict[str, Any]:
-    config = configured if isinstance(configured, dict) else {}
-    category_rules = config.get("categories") if isinstance(config.get("categories"), dict) else {}
-    owner_rules = config.get("owners") if isinstance(config.get("owners"), dict) else {}
-    try:
-        max_results = max(1, min(5, int(config.get("max_results") or 2)))
-    except (TypeError, ValueError):
-        max_results = 2
-
-    used = {
-        str(helper)
-        for turn in turns
-        for helper in turn.get("helper_invocations", [])
-    }
-    candidates: list[dict[str, str]] = []
-
-    def add(entries: object, source: str) -> None:
-        if not isinstance(entries, list):
-            return
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            helper = str(entry.get("helper") or "").strip()
-            reason = str(entry.get("reason") or "").strip()
-            if not helper or helper in used or any(item["helper"] == helper for item in candidates):
-                continue
-            candidates.append({"helper": helper, "reason": reason, "source": source})
-
-    latest_category = str(turns[-1].get("category") or "other") if turns else "other"
-    add(category_rules.get(latest_category), f"category:{latest_category}")
-    semantic = semantic_workflow_evidence(turns, semantic_policy)
-    for owner in semantic["owner_seams"]:
-        add(owner_rules.get(owner), f"owner:{owner}")
-
-    return {
-        "applicable": bool(candidates),
-        "items": candidates[:max_results],
-        "current_category": latest_category,
-        "detected_owners": semantic["owner_seams"],
-    }
-
-
-def warning_state(
-    turns: list[dict[str, Any]],
-    phases: list[dict[str, Any]],
-    dismissed_key: str | None,
-    thresholds: dict[str, float | int] | None = None,
-    context_ratio: float | None = None,
-    baseline_thresholds: dict[str, float | int] | None = None,
-    semantic_policy: dict[str, list[str]] | None = None,
-) -> dict[str, Any]:
-    baseline = normalized_thresholds(baseline_thresholds)
-    limits = normalized_thresholds(thresholds or baseline)
-    count = len(turns)
-    categories = Counter(str(turn.get("category") or "other") for turn in turns)
-    helper_turns = sum(bool(turn.get("helper_invocations")) for turn in turns)
-    coverage = helper_turns / count if count else 0.0
-    informational: list[str] = []
-    advisories: list[str] = []
-    split_evidence: list[str] = []
-    turns_rule = f"{limits['turns']}+ completed turns"
-    categories_rule = f"{limits['categories']}+ workflow categories"
-    if count >= limits["turns"]:
-        informational.append(turns_rule)
-    if len(categories) >= limits["categories"]:
-        advisories.append(categories_rule)
-    if count >= limits["helper_min_turns"] and coverage <= limits["helper_coverage"]:
-        informational.append("low helper-turn coverage")
-    if len(phases) >= limits["phases"]:
-        advisories.append(f"{limits['phases']}+ work phases")
-    if context_ratio is not None and context_ratio >= limits["context_ratio"]:
-        informational.append(f"context at or above {limits['context_ratio'] * 100:.0f}%")
-    phase_names = [item["name"] for item in phases]
-    if any(a == "Review" and b == "Implementation" for a, b in zip(phase_names, phase_names[1:])):
-        advisories.append("review transitioned into implementation")
-
-    semantic = semantic_workflow_evidence(turns, semantic_policy)
-    if len(semantic["owner_seams"]) > 1:
-        split_evidence.append(f"{len(semantic['owner_seams'])} distinct owner seams detected")
-    if len(semantic["deliverable_clusters"]) > 1:
-        split_evidence.append(f"{len(semantic['deliverable_clusters'])} distinct deliverable/task clusters detected")
-    if len(semantic["branch_worktree_seams"]) > 1:
-        split_evidence.append(f"{len(semantic['branch_worktree_seams'])} distinct branch/worktree seams detected")
-    semantic_telemetry = {
-        "owner_seam_count": len(semantic["owner_seams"]),
-        "deliverable_cluster_count": len(semantic["deliverable_clusters"]),
-        "branch_worktree_seam_count": len(semantic["branch_worktree_seams"]),
-        "unambiguous_next_action": semantic["unambiguous_next_action"],
-        "unresolved_decision_seams": semantic["unresolved_decision_seams"],
-        "compaction_loss_evidence": semantic["compaction_loss_evidence"],
-    }
-
-    severity = "healthy"
-    if advisories:
-        severity = "advisory"
-    if split_evidence:
-        severity = "split"
-    triggered = [*split_evidence, *advisories, *informational]
-    key = "|".join([severity, *triggered])
-    acknowledged = bool(key and dismissed_key == key)
-    if severity == "split":
-        reason = "Semantic workflow evidence shows more than one independent seam or deliverable."
-        action = "Finish or record the current deliverable, then continue the other seam in a new session."
-    elif severity == "advisory":
-        reason = "Activity is accumulating across workflow categories or phases, but no independent semantic seam was detected."
-        action = "Confirm one owner, one deliverable, and one unambiguous next action; continue if they remain coherent."
-    else:
-        reason = "No semantic scope drift requiring a split was detected. Session length and context are informational only."
-        action = "Continue on the current seam and record durable status when appropriate."
-    return {
-        "severity": severity,
-        "triggered_rules": triggered,
-        "informational_signals": informational,
-        "advisory_signals": advisories,
-        "split_evidence": split_evidence,
-        "semantic_telemetry": semantic_telemetry,
-        "reason": reason,
-        "recommended_action": action,
-        "key": key,
-        "acknowledged": acknowledged,
-        "thresholds": limits,
-        "thresholds_overridden": limits != baseline,
-    }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 class SessionMonitor:
@@ -1381,6 +262,8 @@ class SessionMonitor:
         self._cached_snapshot: tuple[float, dict[str, Any]] | None = None
         # Last state-file content written per path, to skip unchanged rewrites.
         self._saved_content: dict[Path, str] = {}
+        # The transcript the most recent snapshot described.
+        self._snapshot_rollout: Path | None = None
 
     def _target(self) -> Path:
         if self.explicit_rollout:
@@ -1418,9 +301,15 @@ class SessionMonitor:
         except (OSError, json.JSONDecodeError, TypeError):
             return {}
 
-    def _save(self, rollout: Path, state: ParserState, controls: dict[str, Any]) -> None:
+    def _save(
+        self,
+        rollout: Path,
+        state: ParserState,
+        controls: dict[str, Any],
+        session_id: str | None = None,
+    ) -> None:
         self.state_root.mkdir(parents=True, exist_ok=True)
-        target = self._state_path(state.session_id or rollout.stem)
+        target = self._state_path(session_id or state.session_id or rollout.stem)
         content = json.dumps({
             "rollout_file": str(rollout),
             "parser_version": PARSER_STATE_VERSION,
@@ -1485,7 +374,8 @@ class SessionMonitor:
                 for turn in state.turns
                 for helper in turn.get("helper_invocations", [])
             )
-            self._save(rollout, state, controls)
+            self._save(rollout, state, controls, session_id)
+            self._snapshot_rollout = rollout
             return {
                 "contract_version": CONTRACT_VERSION,
                 "generated_at": iso_now(),
@@ -1521,25 +411,29 @@ class SessionMonitor:
                 "decision": decision_payload(controls, self.decision_available),
             }
 
-    def set_phase(self, phase: str | None) -> None:
+    def _update_controls(self, update: Callable[[dict[str, Any], dict[str, Any]], None]) -> None:
+        """Apply a control change to the session the current snapshot shows.
+
+        The snapshot and the save use the same transcript and session id under
+        one lock, so a newer session appearing mid-request cannot receive the
+        change, and a session without saved parser state is not mis-filed.
+        """
         with self.lock:
             snapshot = self.snapshot()
+            rollout = self._snapshot_rollout
             session_id = snapshot["session"]["id"]
-            rollout = self._target()
             state = self._load_parser_state(rollout)
             controls = self._load_controls(session_id)
-            controls["phase_override"] = phase
-            self._save(rollout, state, controls)
+            update(controls, snapshot)
+            self._save(rollout, state, controls, session_id)
+
+    def set_phase(self, phase: str | None) -> None:
+        self._update_controls(lambda controls, _snapshot: controls.__setitem__("phase_override", phase))
 
     def dismiss_warning(self) -> None:
-        with self.lock:
-            snapshot = self.snapshot()
-            session_id = snapshot["session"]["id"]
-            rollout = self._target()
-            state = self._load_parser_state(rollout)
-            controls = self._load_controls(session_id)
-            controls["dismissed_warning"] = snapshot["warning"]["key"]
-            self._save(rollout, state, controls)
+        self._update_controls(
+            lambda controls, snapshot: controls.__setitem__("dismissed_warning", snapshot["warning"]["key"])
+        )
 
     def record_decision(self, value: str, reason: str) -> None:
         if not self.decision_available:
@@ -1548,72 +442,52 @@ class SessionMonitor:
             raise ValueError(f"Decision must be one of: {', '.join(DECISION_VALUES)}")
         if reason not in DECISION_REASONS:
             raise ValueError(f"Decision reason must be one of: {', '.join(DECISION_REASONS)}")
-        with self.lock:
-            snapshot = self.snapshot()
-            rollout = self._target()
-            state = self._load_parser_state(rollout)
-            controls = self._load_controls(snapshot["session"]["id"])
+
+        def update(controls: dict[str, Any], snapshot: dict[str, Any]) -> None:
             controls["decision"] = {
                 "session_id": snapshot["session"]["id"],
                 "recorded_at": iso_now(),
                 "value": value,
                 "reason": reason,
             }
-            self._save(rollout, state, controls)
+
+        self._update_controls(update)
 
     def clear_decision(self) -> None:
         if not self.decision_available:
             raise ValueError("Decision recording is unavailable for this monitor configuration.")
-        with self.lock:
-            snapshot = self.snapshot()
-            rollout = self._target()
-            state = self._load_parser_state(rollout)
-            controls = self._load_controls(snapshot["session"]["id"])
-            controls.pop("decision", None)
-            self._save(rollout, state, controls)
+        self._update_controls(lambda controls, _snapshot: controls.pop("decision", None))
 
     def edit_phase(self, action: str, index: int, name: str = "") -> None:
-        with self.lock:
-            snapshot = self.snapshot()
-            rollout = self._target()
-            state = self._load_parser_state(rollout)
-            controls = self._load_controls(snapshot["session"]["id"])
+        if action == "rename":
+            clean_name = name.strip()[:60]
+            if not clean_name:
+                raise ValueError("Phase name is required.")
+        elif action == "merge":
+            if index <= 0:
+                raise ValueError("The first phase cannot merge into a previous phase.")
+        elif action != "reset":
+            raise ValueError(f"Unknown phase edit action: {action}")
+
+        def update(controls: dict[str, Any], _snapshot: dict[str, Any]) -> None:
             if action == "rename":
-                clean_name = name.strip()[:60]
-                if not clean_name:
-                    raise ValueError("Phase name is required.")
-                names = controls.setdefault("phase_names", {})
-                names[str(index)] = clean_name
+                controls.setdefault("phase_names", {})[str(index)] = name.strip()[:60]
             elif action == "merge":
-                if index <= 0:
-                    raise ValueError("The first phase cannot merge into a previous phase.")
                 merges = controls.setdefault("phase_merges", [])
                 if index not in merges:
                     merges.append(index)
-            elif action == "reset":
+            else:
                 controls.pop("phase_names", None)
                 controls.pop("phase_merges", None)
-            else:
-                raise ValueError(f"Unknown phase edit action: {action}")
-            self._save(rollout, state, controls)
+
+        self._update_controls(update)
 
     def set_thresholds(self, supplied: object) -> None:
-        with self.lock:
-            snapshot = self.snapshot()
-            rollout = self._target()
-            state = self._load_parser_state(rollout)
-            controls = self._load_controls(snapshot["session"]["id"])
-            controls["thresholds"] = normalized_thresholds(supplied)
-            self._save(rollout, state, controls)
+        thresholds = normalized_thresholds(supplied)
+        self._update_controls(lambda controls, _snapshot: controls.__setitem__("thresholds", thresholds))
 
     def reset_thresholds(self) -> None:
-        with self.lock:
-            snapshot = self.snapshot()
-            rollout = self._target()
-            state = self._load_parser_state(rollout)
-            controls = self._load_controls(snapshot["session"]["id"])
-            controls.pop("thresholds", None)
-            self._save(rollout, state, controls)
+        self._update_controls(lambda controls, _snapshot: controls.pop("thresholds", None))
 
     def select_session(self, session_id: str | None) -> None:
         with self.lock:
@@ -1717,12 +591,14 @@ class SessionMonitor:
 
     def _report_paths(self, scope: str) -> list[Path]:
         if scope == "current":
-            return [self._target()]
+            with self.lock:
+                return [self._target()]
         paths = [path for path in self.source.files(self.since) if self.source.metadata(path).session_type != "subagent"]
         return paths[-30:] if scope == "last-30" else paths
 
     def content_snapshot(self) -> dict[str, Any]:
-        path = self._target()
+        with self.lock:
+            path = self._target()
         state = self.source.parse(path, self.category_config, None)
         return {
             "warning": "Sensitive prompts, responses, tool-call arguments, commands, and paths are included by explicit request.",
@@ -2120,112 +996,16 @@ class SessionMonitor:
         }
 
 
-def child_activity(root: Path, parent_id: str, since: datetime | None) -> dict[str, Any]:
-    items: list[dict[str, Any]] = []
-    for path in find_rollout_files(root, since):
-        metadata = read_session_metadata(path)
-        if metadata.session_type != "subagent" or metadata.parent_session_id != parent_id:
-            continue
-        active = False
-        completed_turns = 0
-        try:
-            for line in path.read_text(encoding="utf-8").splitlines():
-                event = json.loads(line)
-                payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
-                if event.get("type") == "event_msg" and payload.get("type") == "task_started":
-                    active = True
-                elif event.get("type") == "event_msg" and payload.get("type") == "task_complete":
-                    active = False
-                    completed_turns += 1
-        except (OSError, json.JSONDecodeError):
-            pass
-        items.append({
-            "id": metadata.session_id,
-            "path": metadata.agent_path,
-            "depth": metadata.agent_depth,
-            "status": "active" if active else "completed",
-            "completed_turns": completed_turns,
-        })
-    return {
-        "active": sum(item["status"] == "active" for item in items),
-        "completed": sum(item["status"] == "completed" for item in items),
-        "items": items,
-    }
 
 
-def format_duration(seconds: int | None) -> str:
-    if seconds is None:
-        return "unknown"
-    hours, remainder = divmod(seconds, 3600)
-    minutes, secs = divmod(remainder, 60)
-    if hours:
-        return f"{hours}h {minutes:02d}m"
-    if minutes:
-        return f"{minutes}m {secs:02d}s"
-    return f"{secs}s"
 
 
-def render_status(snapshot: dict[str, Any]) -> str:
-    session = snapshot["session"]
-    helpers = snapshot["helpers"]
-    helper_recommendations = snapshot.get("helper_recommendations") or {"items": []}
-    phase = snapshot["phase"]
-    warning = snapshot["warning"]
-    decision = snapshot.get("decision") or {}
-    timeline = " → ".join(item["name"] for item in phase["history"]) or "none"
-    categories = ", ".join(f"{key}={value}" for key, value in snapshot["categories"].items()) or "none"
-    status = {"healthy": "Healthy", "advisory": "ℹ Scope advisory", "split": "⚠ Split recommended"}[warning["severity"]]
-    if warning["acknowledged"]:
-        status += " (acknowledged)"
-    progress = " + active turn" if session["turn_in_progress"] else ""
-    tokens = snapshot["tokens"]
-    token_totals = tokens["session"]
-    context = tokens["context"]
-    context_text = (
-        f"{context['used_tokens']:,} / {context['window_tokens']:,} ({context['used_ratio'] * 100:.1f}%)"
-        if context["window_tokens"]
-        else "unknown"
-    )
-    evidence = [
-        *[f"Actionable: {item}" for item in warning["split_evidence"]],
-        *[f"Advisory: {item}" for item in warning["advisory_signals"]],
-        *[f"Information: {item}" for item in warning["informational_signals"]],
-    ] or ["none"]
-    recommendation_lines = [
-        f"Suggested helper:  {item['helper']} — {item['reason']}"
-        for item in helper_recommendations.get("items", [])
-    ]
-    return "\n".join([
-        str(snapshot.get("source", {}).get("project") or "Project") + " Session",
-        "────────────────────────────────────────",
-        f"Turns:             {session['completed_turns']}{progress}",
-        f"Elapsed:           {format_duration(session['elapsed_seconds'])}",
-        f"Current phase:     {phase['current']} ({phase['source']})",
-        f"Phase history:     {timeline}",
-        f"Categories:        {len(snapshot['categories'])} ({categories})",
-        f"Helper coverage:   {helpers['turns']} / {session['completed_turns']} turns",
-        *recommendation_lines,
-        f"Session tokens:    {token_totals['total_tokens']:,} total · {token_totals['cached_input_tokens']:,} cached"
-        if token_totals["total_tokens"] is not None and token_totals["cached_input_tokens"] is not None
-        else "Session tokens:    unavailable",
-        f"Latest context:    {context_text}",
-        "Compaction loss:   unavailable (not exposed by source telemetry)",
-        f"Sub-agents:        {snapshot['subagents']['active']} active, {snapshot['subagents']['completed']} completed"
-        if snapshot["subagents"].get("available") else "Sub-agents:        unavailable",
-        f"Status:            {status}",
-        f"Decision:          {decision.get('value')} ({decision.get('reason')})"
-        if decision.get("value") else "Decision:          not recorded",
-        "",
-        "Reason:",
-        warning["reason"],
-        "",
-        "Evidence:",
-        *evidence,
-        "Compaction-loss evidence: unavailable",
-        "",
-        "Next action:",
-        warning["recommended_action"],
-    ]) + "\n"
+
+
+
+
+
+
 
 
 MAX_POST_BYTES = 1_000_000
@@ -2660,6 +1440,8 @@ def main(argv: list[str] | None = None) -> int:
     configured_thresholds = project_config.get("thresholds")
     if isinstance(configured_thresholds, dict):
         DEFAULT_THRESHOLDS = normalized_thresholds(configured_thresholds)
+        # normalized_thresholds lives in session_analytics and reads its default there.
+        session_analytics.DEFAULT_THRESHOLDS = DEFAULT_THRESHOLDS
     state_setting = STATE_ROOT if os.environ.get("SESSION_MONITOR_STATE_ROOT") else project_config.get("state_root") or STATE_ROOT
     STATE_ROOT = configured_path(state_setting, Path(project_config["_base"]))
     SERVER_STATE_PATH = STATE_ROOT / f"server-{args.agent}.json"

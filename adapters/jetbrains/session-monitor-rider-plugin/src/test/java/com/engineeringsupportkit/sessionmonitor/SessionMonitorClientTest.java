@@ -129,14 +129,24 @@ final class SessionMonitorClientTest {
     @Test
     void readsProjectStateRootAndToleratesBadSettings(@TempDir Path projectRoot) throws IOException {
         Files.createDirectories(projectRoot.resolve(".engineering-support-kit"));
+        Path configDirectory = projectRoot.resolve(".engineering-support-kit");
         Files.writeString(projectRoot.resolve(SessionMonitorClient.PROJECT_CONFIG), "{\"state_root\":\"/tmp/monitor-state\"}");
-        var roots = SessionMonitorClient.configuredStateRoots(SessionMonitorClient.readProjectConfig(projectRoot));
+        var roots = SessionMonitorClient.configuredStateRoots(
+            SessionMonitorClient.readProjectConfig(projectRoot), configDirectory);
         if (System.getenv("SESSION_MONITOR_STATE_ROOT") == null) {
             assertEquals(Path.of("/tmp/monitor-state"), roots.get(0));
         }
 
+        // A relative state_root resolves against the settings file's folder, as the monitor does.
+        Files.writeString(projectRoot.resolve(SessionMonitorClient.PROJECT_CONFIG), "{\"state_root\":\"../.monitor-state\"}");
+        roots = SessionMonitorClient.configuredStateRoots(
+            SessionMonitorClient.readProjectConfig(projectRoot), configDirectory);
+        if (System.getenv("SESSION_MONITOR_STATE_ROOT") == null) {
+            assertEquals(projectRoot.resolve(".monitor-state"), roots.get(0));
+        }
+
         Files.writeString(projectRoot.resolve(SessionMonitorClient.PROJECT_CONFIG), "{\"state_root\":{}}");
-        SessionMonitorClient.configuredStateRoots(SessionMonitorClient.readProjectConfig(projectRoot));
+        SessionMonitorClient.configuredStateRoots(SessionMonitorClient.readProjectConfig(projectRoot), configDirectory);
     }
 
     private void writeState(String token) throws IOException {

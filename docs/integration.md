@@ -48,82 +48,23 @@ python3 tools/engineering-support-kit/scripts/support-kit \
   routes.validate --base origin/main
 ```
 
-## Offline Confluence Export Converter
+## Offline Document Tools
 
-Python 3.9 or later can convert local HTML or multipart Confluence exports to
-Markdown. The converter uses the standard library and
-works without a project contract, network connection, or credentials.
+Each tool is one self-contained file that works without the project contract,
+network access, or credentials. Use them from the mounted kit, or copy a single
+file and record the kit commit it came from.
 
-```bash
-python3 tools/engineering-support-kit/scripts/convert_confluence_export.py export.doc --check
-python3 tools/engineering-support-kit/scripts/convert_confluence_export.py export.doc
-```
+| Tool | File | Needs | Guide |
+| --- | --- | --- | --- |
+| Confluence export → Markdown | `scripts/convert_confluence_export.py` | Standard library | [Guide](tools/confluence-export-converter.md) |
+| Markdown → Confluence storage | `scripts/markdown_to_confluence_storage.py` | `Markdown==3.8.2` | [Guide](tools/confluence-storage-renderer.md) |
+| Template heading checks | `scripts/template_heading_layout.py` | Standard library | [Guide](tools/template-heading-checks.md) |
 
-The file-writing form creates a sibling `.md` and, for embedded images, an
-`.assets` directory. Use `--output` to choose the destination, `--stdout` to
-print Markdown, or `--force` to replace the destination. Use `--profile tdd`
-to generate a contents section or `--profile system-doc` to omit the
-conversion note. Remote image links are preserved as text.
-
-A host adapter can pass an ordered sequence of header tuples to
-`main(argv, table_headers=...)` to resolve ambiguous tables. The optional
-`text_only_link_markers` argument accepts URL substrings whose matching links
-should render as labels. Keep those signatures and link rules in the host.
-Select a known kit revision when adopting the
-converter and retain the prior converter route until host command parity and
-rollback have been verified.
-
-## Offline Markdown to Confluence Storage
-
-The optional renderer in `scripts/markdown_to_confluence_storage.py` produces
-Confluence storage XHTML from prepared Markdown. Install
-`scripts/requirements-confluence-storage.txt` in an isolated environment for
-this tool. The kit's core commands still use the standard library.
-
-```python
-# With the kit's scripts directory on the Python import path
-from markdown_to_confluence_storage import render_storage
-
-body = render_storage("# Page title\n\n## Overview\n\nText.")
-```
-
-The renderer supports Confluence macros, formatting directives,
-and preservation of supported native elements from an optional
-`existing_storage` XHTML string. Hosts resolve page IDs, strip their
-page directives and omit regions, and handle draft tracking and publishing.
-The renderer returns XHTML and performs no file or network operations.
-
-Task tables are opt-in. A host that keeps them passes a `TaskTableSpec`
-naming the headers that mark a task table, the assignee and key columns, and
-optional width and column widths:
-
-```python
-from markdown_to_confluence_storage import TaskTableSpec, render_storage
-
-spec = TaskTableSpec(
-    headers=("Number", "Description", "Assignee", "Status"),
-    assignee_column=2,
-    key_column=0,
-    width=1262,
-    columns=(8, 64, 14, 14),
-)
-body = render_storage(markdown, existing_storage=current, task_table=spec)
-```
-
-Without a spec, no table is treated as a task table and a
-`confluence:table: kind=tasks` directive is an error. Existing assignees are
-carried over by matching the key cell (for example the task number), so
-inserting or reordering rows keeps each assignee with its task.
-
-## Read-Only Template Heading Layout
-
-With the kit's `scripts` directory on the Python import path, call
-`template_heading_layout.check_heading_layout` with ordered heading text,
-allowed container headings, patterns for direct headings, and optional
-preamble headings. It returns stable issue codes for missing content,
-multiple containers, or a preamble that follows content. The caller reads
-the document, selects the rule, and formats the result. The check uses the
-standard library and performs no file writes.
+Keep project-specific values in the host that calls them: the converter's
+table signatures and text-only link rules, the renderer's `TaskTableSpec`,
+publishing and page IDs, and the heading rules for each document type. When
+adopting a tool, select a known kit revision and keep the host's previous route
+until output parity and rollback have been verified.
 
 ## Client Adapters
 
@@ -157,6 +98,24 @@ python3 tools/engineering-support-kit/scripts/support-kit \
 Installation copies the approved canonical skill and writes provenance
 containing the kit version and content hash. It does not remove unrelated
 skills.
+
+Only skills listed under an enabled adapter's `skills` are checked or
+installed. Skill names are relative names inside the kit's `skills/` folder
+(letters, digits, `.`, `_`, `-`, and `/` between segments); validation rejects
+anything that could leave that folder or the install destination. Every
+command except `project.validate` refuses to run on a contract that fails
+validation.
+
+Skills install to `--target` when given, else to the adapter's `install_path`
+in the project contract, else to the client default:
+
+| Client | Default install folder |
+| --- | --- |
+| `codex` | `~/.codex/skills` |
+| `claude` | `~/.claude/skills` |
+| `gemini` | `~/.gemini/skills` |
+| `jetbrains` | `~/.jetbrains/engineering-support-kit/skills` |
+| `shell` | `~/.local/share/engineering-support-kit/skills` |
 
 ## Pin and Update
 
@@ -193,19 +152,34 @@ consumer smoke tests again after selecting the pin.
 
 ## Session Support
 
-Copy and edit the example configuration, then select an adapter explicitly when
-the project default is not sufficient:
+Copy and edit the example configuration and its category rules, then select an
+adapter explicitly when the project default is not sufficient:
 
 ```bash
 cp tools/engineering-support-kit/session_support/project.example.json \
   .engineering-support-kit/session-monitor.json
+cp tools/engineering-support-kit/session_support/categories.example.json \
+  .engineering-support-kit/categories.json
+```
+
+Set `"category_config": "categories.json"` in the copied file; relative paths
+resolve against the config file's folder. Omit `category_config` instead to use
+the kit's own example rules. Then start the monitor:
+
+```bash
 python3 tools/engineering-support-kit/session_support/session-support \
   --project-config .engineering-support-kit/session-monitor.json \
   --agent codex monitor start
 ```
 
-The same entry point supports `history`, `report`, and `split`. Keep the state
-root local and ignored. Do not commit generated reports or session JSONL files.
+The same entry point supports `history`, `report`, and `split`. The optional
+Rider plugin reads `state_root` and its own `monitor_scripts` key from this same
+file; see `adapters/jetbrains/session-monitor-rider-plugin/README.md`.
+
+Treat the state root as sensitive: parser state saved there includes each
+turn's raw tool-call arguments, which can contain commands, paths, and secrets.
+Keep it local, outside the repository, and out of backups you share. Do not
+commit generated reports or session JSONL files.
 
 Supported `--agent` values are `codex`, `claude`, `gemini`, and `junie`.
 Gemini project discovery uses `.project_root` markers under `~/.gemini/tmp`;

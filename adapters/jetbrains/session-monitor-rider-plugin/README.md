@@ -33,8 +33,13 @@ through Rider's `Settings > Plugins > Install Plugin from Disk` action.
 
 ## Project Settings
 
-The plugin holds no project-specific paths. A project can add an optional
-`.engineering-support-kit/session-monitor.json`:
+The plugin holds no project-specific paths. It reads the optional
+`.engineering-support-kit/session-monitor.json` in the project Rider has open.
+That is the same file the session monitor uses as its project config (see the
+kit's `docs/integration.md`), so the plugin and the monitor share one
+`state_root`. The monitor ignores the plugin-only `monitor_scripts` key. A
+project that keeps its monitor config elsewhere can use a file with just these
+two keys:
 
 ```json
 {
@@ -46,7 +51,9 @@ The plugin holds no project-specific paths. A project can add an optional
 }
 ```
 
-- `state_root` should match the monitor's own `state_root` setting.
+- `state_root` should match the monitor's own `state_root` setting. It may use
+  `~/` or `${HOME}`; a relative path resolves against the settings file's
+  folder, as it does for the monitor.
 - `monitor_scripts` lists candidates for the **Start monitor** action, in order.
   Each entry is absolute, `~/`-relative, or relative to the project root. The
   first existing file wins; executable files run directly and anything else

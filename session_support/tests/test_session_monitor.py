@@ -577,6 +577,62 @@ class SessionMonitorTests(unittest.TestCase):
         self.assertNotIn("secret source prompt", result["prompt"])
         self.assertNotIn("secret response", result["prompt"])
 
+    def test_chunked_parse_matches_a_single_read_across_multibyte_text(self) -> None:
+        self.append_turn("Plan the café rollout — naïve ✓ check", "Done ✓")
+        self.append_turn("Continue with 日本語 text.", "OK")
+        expected = self.parser().update()
+        original = mod.session_sources.READ_CHUNK_BYTES
+        mod.session_sources.READ_CHUNK_BYTES = 7
+        self.addCleanup(lambda: setattr(mod.session_sources, "READ_CHUNK_BYTES", original))
+        chunked = self.parser().update()
+        self.assertEqual(
+            [turn["user_message"] for turn in chunked.turns],
+            [turn["user_message"] for turn in expected.turns],
+        )
+        self.assertEqual(chunked.offset, expected.offset)
+        self.assertEqual(chunked.partial_line, "")
+
+    def test_incomplete_metadata_is_not_cached(self) -> None:
+        pending = self.root / "rollout-pending.jsonl"
+        pending.write_text("", encoding="utf-8")
+        source = mod.CodexSessionSource(self.root, mod.detect_helper_scripts)
+        self.assertEqual(source.metadata(pending).session_type, "unknown")
+        pending.write_text(json.dumps({
+            "type": "session_meta",
+            "payload": {"id": "pending", "timestamp": "2026-07-24T12:30:00Z", "source": "cli"},
+        }) + "\n", encoding="utf-8")
+        complete = source.metadata(pending)
+        self.assertEqual((complete.session_id, complete.session_type), ("pending", "primary"))
+        pending.write_text("", encoding="utf-8")
+        self.assertIs(source.metadata(pending), complete)
+
+    def test_decision_lands_on_the_session_the_snapshot_showed(self) -> None:
+        self.append_turn("Implement the first session.")
+        original_state_root = mod.STATE_ROOT
+        mod.STATE_ROOT = self.root / "state"
+        self.addCleanup(lambda: setattr(mod, "STATE_ROOT", original_state_root))
+        monitor = mod.SessionMonitor(self.root)
+        real_snapshot = monitor.snapshot
+
+        def snapshot_then_new_session():
+            payload = real_snapshot()
+            # A newer session starts after the snapshot but before the save.
+            (self.root / "rollout-second.jsonl").write_text(json.dumps({
+                "type": "session_meta",
+                "payload": {"id": "second", "timestamp": "2026-07-24T13:00:00Z", "source": "cli"},
+            }) + "\n", encoding="utf-8")
+            return payload
+
+        monitor.snapshot = snapshot_then_new_session
+        monitor.record_decision("split", "new_deliverable")
+
+        self.assertEqual(monitor._load_controls("primary")["decision"]["session_id"], "primary")
+        self.assertNotIn("decision", monitor._load_controls("second"))
+        self.assertEqual(
+            sorted(path.name for path in (self.root / "state").glob("*.json")),
+            ["primary.json"],
+        )
+
     def test_recent_sessions_exclude_delegated_rollouts_and_can_be_selected(self) -> None:
         self.append_turn("Implement the first session.")
         second = self.root / "rollout-second.jsonl"

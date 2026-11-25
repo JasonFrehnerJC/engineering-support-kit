@@ -72,6 +72,30 @@
       "kind": "advisory",
       "implementation": "session_support/session-support",
       "human_judgment": "Final continuation or split decision."
+    },
+    {
+      "id": "confluence.convert",
+      "kind": "deterministic",
+      "implementation": "scripts/convert_confluence_export.py",
+      "human_judgment": "Whether the converted Markdown is ready to replace or seed a project document."
+    },
+    {
+      "id": "confluence.render",
+      "kind": "deterministic-optional-dependency",
+      "implementation": "scripts/markdown_to_confluence_storage.py",
+      "human_judgment": "Whether and where the rendered page is published."
+    },
+    {
+      "id": "template.headings",
+      "kind": "deterministic",
+      "implementation": "scripts/template_heading_layout.py",
+      "human_judgment": "Which template rule applies and how to fix reported issues."
+    },
+    {
+      "id": "session.monitor.rider",
+      "kind": "client-adapter",
+      "implementation": "adapters/jetbrains/session-monitor-rider-plugin/src/main/java/com/engineeringsupportkit/sessionmonitor/SessionMonitorClient.java",
+      "human_judgment": "Whether to install the plugin and record split or continue decisions."
     }
   ]
 }
