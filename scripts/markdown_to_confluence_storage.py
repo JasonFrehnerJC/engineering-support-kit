@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from html.entities import name2codepoint
 from xml.etree import ElementTree
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
@@ -39,6 +40,38 @@ CODE_PLACEHOLDER_CLOSE = "\ue001"
 
 class ConversionError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class TaskTableSpec:
+    """A host-defined task table: which headers mark it and how to lay it out.
+
+    The renderer has no built-in task table. Hosts that keep task tables pass a
+    spec to ``render_storage``; only tables whose leading headers equal
+    ``headers`` are treated as task tables. Existing assignees are carried over
+    by matching the ``key_column`` cell (for example a task number), never by
+    row position.
+    """
+
+    headers: tuple[str, ...]
+    assignee_column: int
+    key_column: int = 0
+    width: int | None = None
+    columns: tuple[int, ...] | None = None
+    layout: str = "center"
+
+    def __post_init__(self) -> None:
+        if not self.headers:
+            raise ConversionError("TaskTableSpec.headers must not be empty.")
+        for name in ("assignee_column", "key_column"):
+            index = getattr(self, name)
+            if not 0 <= index < len(self.headers):
+                raise ConversionError(f"TaskTableSpec.{name} must index into headers.")
+        if self.columns is not None and sum(self.columns) != 100:
+            raise ConversionError("TaskTableSpec.columns must total 100.")
+
+    def matches(self, headers: list[str]) -> bool:
+        return tuple(headers[: len(self.headers)]) == self.headers
 
 
 @dataclass(frozen=True)
@@ -423,9 +456,6 @@ def _table_directive(attributes: dict[str, str]) -> dict[str, object]:
         raise ConversionError(
             "Table directive preserveAssignees is only valid with kind=tasks."
         )
-    if kind == "tasks":
-        width = 1262 if width is None else width
-        columns = (8, 64, 14, 14) if columns is None else columns
     return {
         "kind": kind,
         "layout": layout,
@@ -491,23 +521,34 @@ def _embed_miro_links(body: str, existing_storage: str | None) -> str:
     return MIRO_LINK_RE.sub(replace, body)
 
 
-def _task_table_assignees(existing_storage: str | None) -> list[list[str]]:
-    if not existing_storage:
+def _cell_text(value: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", value)).strip()
+
+
+def _task_table_assignees(
+    existing_storage: str | None, spec: TaskTableSpec | None
+) -> list[dict[str, str]]:
+    """Return, per existing task table, the assignee cell keyed by the key cell."""
+    if not existing_storage or spec is None:
         return []
-    result: list[list[str]] = []
+    needed = max(spec.assignee_column, spec.key_column) + 1
+    result: list[dict[str, str]] = []
     for table_match in re.finditer(r"<table\b.*?</table>", existing_storage, flags=re.DOTALL):
         table = table_match.group(0)
         headers = [
-            html.unescape(re.sub(r"<[^>]+>", "", value)).strip()
+            _cell_text(value)
             for value in re.findall(r"<th\b[^>]*>(.*?)</th>", table, flags=re.DOTALL)
         ]
-        if headers[:4] != ["Number", "Description", "Assignee", "Status"]:
+        if not spec.matches(headers):
             continue
-        assignees: list[str] = []
-        rows = re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, flags=re.DOTALL)[1:]
-        for row in rows:
+        assignees: dict[str, str] = {}
+        for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, flags=re.DOTALL)[1:]:
             cells = re.findall(r"<td\b[^>]*>(.*?)</td>", row, flags=re.DOTALL)
-            assignees.append(cells[2] if len(cells) >= 4 else "")
+            if len(cells) < needed:
+                continue
+            key = _cell_text(cells[spec.key_column])
+            if key:
+                assignees.setdefault(key, cells[spec.assignee_column])
         result.append(assignees)
     return result
 
@@ -518,6 +559,7 @@ def _format_tables(
     table_directives: dict[str, dict[str, object]],
     default_assignee_account_id: str | None = None,
     replace_task_assignees: bool = False,
+    task_table: TaskTableSpec | None = None,
 ) -> str:
     if replace_task_assignees and not (
         default_assignee_account_id and default_assignee_account_id.strip()
@@ -525,7 +567,7 @@ def _format_tables(
         raise ConversionError(
             "replace_task_assignees requires a non-empty default_assignee_account_id."
         )
-    preserved_assignees = _task_table_assignees(existing_storage)
+    preserved_assignees = _task_table_assignees(existing_storage, task_table)
     default_assignee = (
         "<p><ac:link><ri:user ri:account-id=\"{}\" /></ac:link></p>".format(
             html.escape(default_assignee_account_id.strip(), quote=True)
@@ -543,13 +585,13 @@ def _format_tables(
             re.sub(r"<[^>]+>", "", value).strip()
             for value in re.findall(r"<th\b[^>]*>(.*?)</th>", table_body, flags=re.DOTALL)
         ]
-        is_task_table = headers[:4] == ["Number", "Description", "Assignee", "Status"]
-        assignees: list[str] = []
+        is_task_table = task_table is not None and task_table.matches(headers)
+        assignees: dict[str, str] = {}
         if is_task_table:
             assignees = (
                 preserved_assignees[table_index]
                 if table_index < len(preserved_assignees)
-                else []
+                else {}
             )
             table_index += 1
 
@@ -557,29 +599,41 @@ def _format_tables(
         if directive is None and not is_task_table:
             return match.group(0)
         if directive is not None and directive["kind"] == "tasks" and not is_task_table:
+            if task_table is None:
+                raise ConversionError(
+                    "Table directive kind=tasks requires the host to pass a task_table spec."
+                )
             raise ConversionError(
-                "Table directive kind=tasks requires Number, Description, Assignee, Status headers."
+                "Table directive kind=tasks requires headers: " + ", ".join(task_table.headers) + "."
             )
 
-        settings = directive or {
-            "kind": "tasks",
-            "layout": "center",
-            "width": 1262,
-            "columns": (8, 64, 14, 14),
-            "preserve_assignees": True,
-        }
-        row_index = 0
+        if directive is None:
+            settings = {
+                "kind": "tasks",
+                "layout": task_table.layout,
+                "width": task_table.width,
+                "columns": task_table.columns,
+                "preserve_assignees": True,
+            }
+        else:
+            settings = dict(directive)
+            if settings["kind"] == "tasks":
+                if settings["width"] is None:
+                    settings["width"] = task_table.width
+                if settings["columns"] is None:
+                    settings["columns"] = task_table.columns
+        needed = (
+            max(task_table.assignee_column, task_table.key_column) + 1 if task_table else 0
+        )
 
         def populate_assignee(row_match: re.Match[str]) -> str:
-            nonlocal row_index
             row = row_match.group(0)
             cells = list(re.finditer(r"(<td\b[^>]*>)(.*?)(</td>)", row, flags=re.DOTALL))
-            if len(cells) < 4:
+            if len(cells) < needed:
                 return row
-            current = cells[2]
-            current_text = re.sub(r"<[^>]+>", "", current.group(2)).strip()
-            preserved = assignees[row_index] if row_index < len(assignees) else ""
-            row_index += 1
+            current = cells[task_table.assignee_column]
+            current_text = _cell_text(current.group(2))
+            preserved = assignees.get(_cell_text(cells[task_table.key_column].group(2)), "")
             if replace_task_assignees and default_assignee:
                 return row[: current.start(2)] + default_assignee + row[current.end(2) :]
             if current_text:
@@ -653,8 +707,12 @@ def render_storage(
     default_assignee_account_id: str | None = None,
     replace_task_assignees: bool = False,
     promote_headings: bool = False,
+    task_table: TaskTableSpec | None = None,
 ) -> str:
-    """Render Markdown after the caller has removed host workflow metadata."""
+    """Render Markdown after the caller has removed host workflow metadata.
+
+    Pass ``task_table`` to enable task-table layout and assignee carry-over.
+    """
     if CODE_PLACEHOLDER_OPEN in filtered or CODE_PLACEHOLDER_CLOSE in filtered:
         raise ConversionError("Source contains reserved private-use characters U+E000/U+E001.")
     filtered, inline_comments = _strip_inline_comment_directives(filtered)
@@ -703,6 +761,7 @@ def render_storage(
         table_directives,
         default_assignee_account_id,
         replace_task_assignees,
+        task_table,
     )
     body = _convert_contents_to_toc_macro(body)
     for placeholder, replacement in directive_replacements.items():
@@ -714,6 +773,9 @@ def render_storage(
             lambda match: f"<{match.group(1)}h{int(match.group(2)) - 1}>",
             body,
         )
+    # Raw HTML void tags pass through Markdown unchanged (the export converter
+    # writes <br> in table cells); storage format needs them self-closed.
+    body = re.sub(r"<(br|hr)\b([^<>]*?)\s*/?>", r"<\1\2 />", body)
     body = re.sub(
         rf"{CODE_PLACEHOLDER_OPEN}(\d+){CODE_PLACEHOLDER_CLOSE}",
         lambda match: code_blocks[int(match.group(1))],
@@ -724,10 +786,22 @@ def render_storage(
     return body
 
 
+XML_ENTITIES = {"amp", "lt", "gt", "quot", "apos"}
+
+
 def validate_storage(body: str) -> None:
+    # Confluence storage accepts HTML named entities such as &nbsp;, which a
+    # bare XML parser rejects as undefined. Check them as numeric references.
+    def numeric(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name in XML_ENTITIES or name not in name2codepoint:
+            return match.group(0)
+        return f"&#{name2codepoint[name]};"
+
+    checked = re.sub(r"&([A-Za-z][A-Za-z0-9]*);", numeric, body)
     try:
         ElementTree.fromstring(
-            '<root xmlns:ac="urn:ac" xmlns:ri="urn:ri">' + body + "</root>"
+            '<root xmlns:ac="urn:ac" xmlns:ri="urn:ri">' + checked + "</root>"
         )
     except ElementTree.ParseError as error:
         raise ConversionError(f"Generated Confluence storage is not valid XML: {error}") from error

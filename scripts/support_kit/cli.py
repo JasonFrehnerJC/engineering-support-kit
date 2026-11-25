@@ -15,7 +15,8 @@ from .commands import (
     skills_check,
     skills_install,
 )
-from .model import CLIENTS, load_contract
+from .model import CLIENTS, envelope, load_contract
+from .validation import project_errors
 
 
 def parser() -> argparse.ArgumentParser:
@@ -71,8 +72,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: could not load project contract: {exc}", file=sys.stderr)
         return 2
 
+    errors = project_errors(contract)
     if args.command == "project.validate":
         payload = project_validate(contract)
+    elif errors:
+        # Every other command trusts the contract's shape; refuse to run on a
+        # contract that failed validation rather than crash or act on it.
+        payload = envelope(args.command, "error", {"errors": errors})
     elif args.command == "route.resolve":
         payload = route_resolve(contract, args.task, args.path)
     elif args.command == "owner.lookup":

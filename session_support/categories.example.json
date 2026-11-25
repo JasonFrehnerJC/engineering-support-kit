@@ -37,5 +37,13 @@
     "max_user_words": 10
   },
   "match_user_message_first": false,
-  "fallback_category": "other"
+  "fallback_category": "other",
+  "helper_recommendations": [
+    {
+      "script": "tools/summarize_doc.sh",
+      "keywords": ["summarize", "summary"],
+      "artifact_suffixes": [".md", ".txt"],
+      "reason": "bounded prose artifact"
+    }
+  ]
 }

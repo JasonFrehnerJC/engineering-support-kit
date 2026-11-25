@@ -1,19 +1,58 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE_ROOTS = [
+SCANNED_ROOTS = [
     ROOT / "scripts",
     ROOT / "contracts",
     ROOT / "skills",
     ROOT / "templates",
     ROOT / "session_support",
+    ROOT / "adapters",
+    ROOT / "tests",
+    ROOT / "docs",
 ]
+SKIPPED_PARTS = {"__pycache__", "build", ".gradle", ".idea"}
+
+# Private names (projects, companies, ticket formats) must not be committed,
+# including here. List them one per line in this untracked file; a line
+# starting with "re:" is a regular expression.
+PRIVATE_TERMS_FILE = Path(
+    os.environ.get("SUPPORT_KIT_PRIVATE_TERMS", ROOT / "tests" / "private-terms.local.txt")
+)
+
+
+def _private_terms() -> tuple[list[str], list[re.Pattern[str]]]:
+    try:
+        lines = PRIVATE_TERMS_FILE.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return [], []
+    terms = [line.strip() for line in lines if line.strip() and not line.startswith("#")]
+    literals = [term for term in terms if not term.startswith("re:")]
+    patterns = [re.compile(term[3:]) for term in terms if term.startswith("re:")]
+    return literals, patterns
+
+
+PRIVATE_LITERALS, PRIVATE_PATTERNS = _private_terms()
+
+
+def scanned_files():
+    for root in SCANNED_ROOTS:
+        for path in root.rglob("*"):
+            if (
+                path.is_file()
+                and not SKIPPED_PARTS.intersection(path.parts)
+                and not path.name.startswith(".")
+                and path != PRIVATE_TERMS_FILE
+                and path != Path(__file__).resolve()  # holds the generic literals
+            ):
+                yield path
 
 
 class RepositoryHygieneTests(unittest.TestCase):
@@ -23,29 +62,17 @@ class RepositoryHygieneTests(unittest.TestCase):
                 json.loads(path.read_text(encoding="utf-8"))
 
     def test_core_has_no_private_project_coupling(self) -> None:
-        banned = [
-            "Assets/JF",
-            "TripleMatch3D",
-            "JamCity",
-            "socialgamingnetwork",
-            "mindjolt",
-            "/Users/",
-        ]
-        ticket_pattern = re.compile(r"\bDT-\d+\b")
-        for root in CORE_ROOTS:
-            for path in root.rglob("*"):
-                if (
-                    not path.is_file()
-                    or "__pycache__" in path.parts
-                    or "tests" in path.parts
-                    or path.name.startswith(".")
-                ):
-                    continue
+        literals = ["/Users/", *PRIVATE_LITERALS]
+        for path in scanned_files():
+            try:
                 text = path.read_text(encoding="utf-8")
-                with self.subTest(path=path):
-                    for value in banned:
-                        self.assertNotIn(value, text)
-                    self.assertIsNone(ticket_pattern.search(text))
+            except UnicodeDecodeError:
+                continue  # binary files such as the Gradle wrapper jar
+            with self.subTest(path=path.relative_to(ROOT)):
+                for value in literals:
+                    self.assertNotIn(value, text)
+                for pattern in PRIVATE_PATTERNS:
+                    self.assertIsNone(pattern.search(text))
 
     def test_capability_registry_points_to_existing_files(self) -> None:
         registry = json.loads(

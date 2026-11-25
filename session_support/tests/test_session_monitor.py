@@ -182,7 +182,7 @@ class SessionMonitorTests(unittest.TestCase):
             status("/api/decision", method="POST", data=b"[]", headers=json_headers), 400
         )
         self.assertEqual(
-            status("/api/decision", method="POST", data=b"{}",
+            status("/api/decision", method="POST", data=b"",
                    headers={**json_headers, "Content-Length": "nope"}),
             400,
         )
@@ -191,6 +191,103 @@ class SessionMonitorTests(unittest.TestCase):
             status("/api/decision", method="POST", data=body,
                    headers={**json_headers, "Origin": base}),
             200,
+        )
+
+    def serve(self, monitor):
+        server = mod.create_server(monitor, 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_port}"
+
+    def test_claude_project_dir_matches_claude_code_encoding(self) -> None:
+        self.assertEqual(
+            mod.claude_project_dir_name(Path("/nonexistent/.my_repo dir/x-1")),
+            "-nonexistent--my-repo-dir-x-1",
+        )
+
+    def test_event_streams_share_one_snapshot_per_tick(self) -> None:
+        self.append_turn("Continue the current implementation.")
+        monitor = self.monitor()
+        first = monitor.cached_snapshot()
+        self.assertIs(monitor.cached_snapshot(), first)
+        self.assertIsNot(monitor.cached_snapshot(max_age=0), first)
+
+    def test_unchanged_state_is_not_rewritten(self) -> None:
+        self.append_turn("Continue the current implementation.")
+        monitor = self.monitor()
+        monitor.snapshot()
+        state_file = monitor._state_path("primary")
+        before = state_file.stat().st_mtime_ns
+        state_file.touch()
+        touched = state_file.stat().st_mtime_ns
+        monitor.snapshot()
+        self.assertEqual(state_file.stat().st_mtime_ns, touched)
+        self.append_turn("Plan the next step.")
+        monitor.snapshot()
+        self.assertGreaterEqual(state_file.stat().st_mtime_ns, max(before, touched))
+        self.assertIn("Plan the next step", state_file.read_text(encoding="utf-8"))
+
+    def test_event_stream_survives_a_failed_snapshot(self) -> None:
+        self.append_turn("Continue the current implementation.")
+        monitor = self.monitor()
+        real = monitor.cached_snapshot
+        calls = []
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise ValueError("Expecting value: line 1\ncolumn 1")
+            return real(*args, **kwargs)
+
+        monitor.cached_snapshot = flaky
+        self.assertEqual(
+            mod.state_event(monitor),
+            ": snapshot unavailable: Expecting value: line 1 column 1\n\n",
+        )
+        self.assertTrue(mod.state_event(monitor).startswith("event: state\ndata: {"))
+
+    def test_post_returns_json_error_when_snapshot_fails(self) -> None:
+        monitor = self.monitor()
+
+        def broken():
+            raise OSError("No codex session files found")
+
+        monitor.content_snapshot = broken
+        request = Request(
+            self.serve(monitor) + "/api/content",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as caught:
+            urlopen(request, timeout=5)
+        self.assertEqual(caught.exception.code, 500)
+        self.assertEqual(json.load(caught.exception)["error"], "No codex session files found")
+
+    def test_helper_candidates_come_only_from_project_rules(self) -> None:
+        import session_workflow_support as workflow
+
+        categories = ("implementation", "debugging", "planning")
+        turns = tuple(
+            workflow.TurnSummary(index, "summarize docs/notes.md", "", categories[index % 3], 0, ())
+            for index in range(1, 22)
+        )
+        bare = workflow.SessionSummary(Path("rollout.jsonl"), "s", turns)
+        self.assertEqual(bare.verdict(), "split recommended")
+        self.assertEqual(bare.helper_candidate_recommendations(), [])
+
+        rules = ({
+            "script": "tools/summarize_doc.sh",
+            "keywords": ["summarize"],
+            "artifact_suffixes": [".md"],
+            "reason": "bounded prose artifact",
+        },)
+        configured = workflow.SessionSummary(Path("rollout.jsonl"), "s", turns, rules)
+        self.assertEqual(
+            configured.helper_candidate_recommendations(),
+            ["tools/summarize_doc.sh docs/notes.md (bounded prose artifact)"],
         )
 
     def test_dashboard_never_interpolates_session_ids_into_handlers(self) -> None:
@@ -230,19 +327,19 @@ class SessionMonitorTests(unittest.TestCase):
     def test_helper_detection_is_case_insensitive_for_repository_paths(self) -> None:
         detect = mod.helper_detector(["tools/", "scripts/"])
         self.assertEqual(
-            detect("python3 Assets/JF/Tools/ai/work_plan.py status"),
+            detect("python3 Engine/Plugins/Tools/ai/work_plan.py status"),
             ["work_plan.py"],
         )
 
     def test_exec_tool_name_and_embedded_commands_are_descriptive(self) -> None:
-        raw = 'const rs=await Promise.all(cmds.map(c=>tools.exec_command(c))); text(await tools.apply_patch(patch)); const x={cmd:"python3 Assets/JF/Tools/ai/work_plan.py status"};'
+        raw = 'const rs=await Promise.all(cmds.map(c=>tools.exec_command(c))); text(await tools.apply_patch(patch)); const x={cmd:"python3 Engine/Plugins/Tools/ai/work_plan.py status"};'
         self.assertEqual(
             mod.descriptive_tool_name("exec", raw),
             "exec → exec_command, apply_patch",
         )
         self.assertEqual(
             mod.extract_tool_commands(raw),
-            ["python3 Assets/JF/Tools/ai/work_plan.py status"],
+            ["python3 Engine/Plugins/Tools/ai/work_plan.py status"],
         )
 
     def test_partial_json_line_is_deferred_until_completed(self) -> None:
@@ -766,7 +863,7 @@ class SessionMonitorTests(unittest.TestCase):
         self.assertIsNone(snapshot["tokens"]["context"]["window_tokens"])
         self.assertEqual(snapshot["subagents"]["active"], 1)
 
-    def test_non_triplematch_project_config_controls_policy_and_handoff(self) -> None:
+    def test_custom_project_config_controls_policy_and_handoff(self) -> None:
         category_path = self.root / "categories.json"
         category_path.write_text(json.dumps({
             "categories": [{"name": "delivery", "include": ["ship"]}],

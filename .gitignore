@@ -4,3 +4,4 @@ __pycache__/
 .engineering-support-kit/generated/
 .coverage
 
+tests/private-terms.local.txt

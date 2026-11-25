@@ -153,13 +153,44 @@ class SupportKitTests(unittest.TestCase):
             sibling = temp_path / "docs"
             sibling.mkdir()
             (sibling / "keep.md").write_text("keep")
+            # The CLI refuses to act on a contract that fails validation.
             result = run_cli("skills.install", "--client", "codex", "--target", str(target), contract=path)
-            data = payload(result)
             self.assertEqual(result.returncode, 1)
-            statuses = {item["skill"]: item["status"] for item in data["result"]["skills"]}
+            self.assertNotIn("skills", payload(result)["result"])
+            self.assertFalse(target.exists())
+
+            # The installer guards the path itself for callers that skip validation.
+            sys.path.insert(0, str(ROOT / "scripts"))
+            from support_kit.model import load_contract
+            from support_kit.skills import install_skills
+
+            statuses = {
+                item["skill"]: item["status"]
+                for item in install_skills(load_contract(path), "codex", str(target))
+            }
             self.assertEqual(statuses["../docs"], "invalid-name")
             self.assertEqual(statuses["repository-orientation"], "installed")
             self.assertEqual((sibling / "keep.md").read_text(), "keep")
+
+    def test_malformed_contract_types_report_errors_instead_of_crashing(self) -> None:
+        mutations = {
+            "path_prefixes is a number": lambda c: c["ownership_rules"][0].__setitem__("path_prefixes", 5),
+            "source item is a number": lambda c: c["sources"].__setitem__("orientation", [5]),
+            "source list is null": lambda c: c["sources"].__setitem__("architecture", None),
+            "action id is missing": lambda c: c["actions"].__setitem__("build", [{}, {}]),
+            "project is a list": lambda c: c.__setitem__("project", []),
+        }
+        for label, mutate in mutations.items():
+            with self.subTest(label), tempfile.TemporaryDirectory() as temp:
+                contract = json.loads(CONTRACT.read_text())
+                mutate(contract)
+                path = Path(temp) / "contract.json"
+                path.write_text(json.dumps(contract))
+                for command in (["project.validate"], ["owner.lookup", "--value", "src/x.py"]):
+                    result = run_cli(*command, contract=path)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(payload(result)["status"], "error")
+                    self.assertTrue(payload(result)["result"]["errors"])
 
     def test_removal_property_fixture_keeps_project_truth(self) -> None:
         required = [

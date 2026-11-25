@@ -514,6 +514,8 @@ class MarkdownBuilder(HTMLParser):
             return
         if tag in {"th", "td"} and self.table_depth and self.current_cell_parts is not None:
             cell = "".join(self.current_cell_parts).strip()
+            # A literal pipe would end the Markdown cell early and add a column.
+            cell = cell.replace("|", "\\|")
             cell = re.sub(r"\s*\n\s*", "<br>", cell)
             self.current_row.append(cell)
             self.current_cell_parts = None

@@ -25,19 +25,26 @@ final class SessionMonitorClient {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(2);
     private static final String SERVICE_NAME = "engineering-session-monitor";
 
+    /** Optional project-owned settings; see the plugin README. */
+    static final String PROJECT_CONFIG = ".engineering-support-kit/session-monitor.json";
+
     private final Project project;
-    private final Path stateRoot;
+    private final List<Path> stateRoots;
     private final HttpClient httpClient = HttpClient.newBuilder()
         .connectTimeout(REQUEST_TIMEOUT)
         .build();
 
     SessionMonitorClient(Project project) {
-        this(project, configuredStateRoot());
+        this(project, configuredStateRoots(projectConfig(project)));
     }
 
     SessionMonitorClient(Project project, Path stateRoot) {
+        this(project, List.of(stateRoot));
+    }
+
+    SessionMonitorClient(Project project, List<Path> stateRoots) {
         this.project = project;
-        this.stateRoot = stateRoot;
+        this.stateRoots = List.copyOf(stateRoots);
     }
 
     SessionMonitorSnapshot fetchSnapshot() {
@@ -112,30 +119,46 @@ final class SessionMonitorClient {
         }
     }
 
-    private static final List<String> PROJECT_SCRIPT_PATHS = List.of(
-        "Assets/JF/Tools~/ai/session_monitor.sh",
-        "Assets/JF/Tools/ai/session_monitor.sh");
-
     private List<String> monitorCommand() throws IOException {
         String configured = System.getenv("SESSION_MONITOR_COMMAND");
         if (configured != null && !configured.isBlank()) {
             return List.of(configured, "start", "--no-open");
         }
-        Path installed = Path.of("/opt/homebrew/bin/codex-monitor");
-        if (Files.isExecutable(installed)) {
-            return List.of(installed.toString(), "start", "--no-open");
-        }
         String basePath = project == null ? null : project.getBasePath();
-        if (basePath != null) {
-            // Tools~ is hidden from Unity; Tools is the layout before that rename.
-            for (String relative : PROJECT_SCRIPT_PATHS) {
-                Path projectScript = Path.of(basePath, relative);
-                if (Files.isRegularFile(projectScript)) {
-                    return List.of("bash", projectScript.toString(), "start", "--no-open");
-                }
-            }
+        Path projectRoot = basePath == null ? null : Path.of(basePath);
+        return monitorCommand(projectRoot, projectConfig(project))
+            .orElseThrow(() -> new IOException(
+                "set SESSION_MONITOR_COMMAND or list monitor_scripts in " + PROJECT_CONFIG));
+    }
+
+    /**
+     * Picks the first existing entry of the project's "monitor_scripts" list.
+     * Entries are absolute, "~/"-relative, or relative to the project root. An
+     * executable file runs directly; anything else runs through bash.
+     */
+    static Optional<List<String>> monitorCommand(Path projectRoot, JsonObject projectConfig) {
+        if (!projectConfig.has("monitor_scripts") || !projectConfig.get("monitor_scripts").isJsonArray()) {
+            return Optional.empty();
         }
-        throw new IOException("set SESSION_MONITOR_COMMAND or install codex-monitor");
+        for (var element : projectConfig.getAsJsonArray("monitor_scripts")) {
+            if (!element.isJsonPrimitive()) {
+                continue;
+            }
+            Path script = expandHome(element.getAsString());
+            if (!script.isAbsolute()) {
+                if (projectRoot == null) {
+                    continue;
+                }
+                script = projectRoot.resolve(script);
+            }
+            if (!Files.isRegularFile(script)) {
+                continue;
+            }
+            return Optional.of(Files.isExecutable(script)
+                ? List.of(script.toString(), "start", "--no-open")
+                : List.of("bash", script.toString(), "start", "--no-open"));
+        }
+        return Optional.empty();
     }
 
     private Optional<ServerEndpoint> discoverEndpoint() throws IOException, InterruptedException {
@@ -161,23 +184,67 @@ final class SessionMonitorClient {
     }
 
     private List<Path> stateFiles() throws IOException {
-        if (!Files.isDirectory(stateRoot)) {
-            return List.of();
-        }
         List<Path> paths = new ArrayList<>();
-        try (var stream = Files.list(stateRoot)) {
-            stream.filter(path -> path.getFileName().toString().matches("server(?:-[A-Za-z0-9_-]+)?\\.json"))
-                .sorted(Comparator.comparingLong(SessionMonitorClient::lastModified).reversed())
-                .forEach(paths::add);
+        for (Path stateRoot : stateRoots) {
+            if (!Files.isDirectory(stateRoot)) {
+                continue;
+            }
+            try (var stream = Files.list(stateRoot)) {
+                stream.filter(path -> path.getFileName().toString().matches("server(?:-[A-Za-z0-9_-]+)?\\.json"))
+                    .forEach(paths::add);
+            }
         }
+        paths.sort(Comparator.comparingLong(SessionMonitorClient::lastModified).reversed());
         return paths;
     }
 
-    private static Path configuredStateRoot() {
-        String configuredRoot = System.getenv("SESSION_MONITOR_STATE_ROOT");
-        return configuredRoot == null || configuredRoot.isBlank()
-            ? Path.of(System.getProperty("user.home"), ".codex", "session-monitor")
-            : Path.of(configuredRoot);
+    /**
+     * Where to look for monitor state files, most specific first: the
+     * SESSION_MONITOR_STATE_ROOT override, the project's configured state_root,
+     * then the example config's root and the monitor's built-in fallback.
+     */
+    static List<Path> configuredStateRoots(JsonObject projectConfig) {
+        String override = System.getenv("SESSION_MONITOR_STATE_ROOT");
+        if (override != null && !override.isBlank()) {
+            return List.of(expandHome(override));
+        }
+        String home = System.getProperty("user.home");
+        List<Path> roots = new ArrayList<>();
+        String configured = projectConfig.has("state_root") && projectConfig.get("state_root").isJsonPrimitive()
+            ? projectConfig.get("state_root").getAsString()
+            : "";
+        if (!configured.isBlank()) {
+            roots.add(expandHome(configured));
+        }
+        roots.add(Path.of(home, ".engineering-session-monitor"));
+        roots.add(Path.of(home, ".codex", "session-monitor"));
+        return roots.stream().distinct().toList();
+    }
+
+    /** Reads the optional project settings file, or returns an empty object. */
+    static JsonObject projectConfig(Project project) {
+        String basePath = project == null ? null : project.getBasePath();
+        return basePath == null ? new JsonObject() : readProjectConfig(Path.of(basePath));
+    }
+
+    static JsonObject readProjectConfig(Path projectRoot) {
+        try {
+            return JsonParser.parseString(Files.readString(projectRoot.resolve(PROJECT_CONFIG))).getAsJsonObject();
+        } catch (Exception ignored) {
+            // Missing or malformed settings fall back to the defaults.
+            return new JsonObject();
+        }
+    }
+
+    static Path expandHome(String value) {
+        String home = System.getProperty("user.home");
+        if (value.equals("~")) {
+            return Path.of(home);
+        }
+        if (value.startsWith("~/")) {
+            return Path.of(home, value.substring(2));
+        }
+        return Path.of(value.replace("${HOME}", home));
     }
 
     private static SessionMonitorSnapshot parseSnapshot(JsonObject state, int port) throws IOException {

@@ -35,7 +35,7 @@ def load_monitor(args: argparse.Namespace) -> monitor_module.SessionMonitor:
         if configured:
             sessions_root = monitor_module.configured_path(configured, config_path.parent)
         elif agent == "claude":
-            sessions_root = Path.home() / ".claude" / "projects" / str(Path.cwd().resolve()).replace("/", "-")
+            sessions_root = monitor_module.claude_project_sessions_root(Path.cwd())
         elif agent == "gemini":
             candidates = []
             for directory in (Path.home() / ".gemini" / "tmp").glob("*"):

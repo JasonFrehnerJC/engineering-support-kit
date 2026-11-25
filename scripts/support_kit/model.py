@@ -57,9 +57,12 @@ def load_contract(path: Path) -> ProjectContract:
     manifest_path = path.resolve()
     with manifest_path.open(encoding="utf-8") as handle:
         data = json.load(handle)
-    project = data.get("project", {})
-    root_value = project.get("repository_root", ".")
-    root_candidate = Path(root_value)
+    if not isinstance(data, dict):
+        data = {}
+    project = data.get("project")
+    root_value = project.get("repository_root") if isinstance(project, dict) else None
+    # A malformed root is reported by project_errors; fall back so loading never crashes.
+    root_candidate = Path(root_value if isinstance(root_value, str) and root_value else ".")
     if root_candidate.is_absolute():
         repository_root = root_candidate.resolve()
     else:
