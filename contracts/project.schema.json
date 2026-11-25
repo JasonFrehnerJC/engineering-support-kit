@@ -98,7 +98,13 @@
         "type": "object",
         "properties": {
           "enabled": {"type": "boolean"},
-          "skills": {"type": "array", "items": {"type": "string"}},
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$"
+            }
+          },
           "install_path": {"type": "string"}
         },
         "additionalProperties": true

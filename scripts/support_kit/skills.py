@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .model import ProjectContract
+from .validation import is_safe_skill_name
 
 
 PROVENANCE = ".support-kit-provenance.json"
@@ -46,6 +47,18 @@ def configured_skills(contract: ProjectContract, client: str) -> list[str]:
     return list(adapter.get("skills", [])) if adapter.get("enabled", False) else []
 
 
+def _skill_paths(root: Path, name: str) -> tuple[Path, Path] | None:
+    """Return (canonical, installed) paths, or None when the name could escape."""
+    if not is_safe_skill_name(name):
+        return None
+    skills_root = (kit_root() / "skills").resolve()
+    canonical = (skills_root / name).resolve()
+    installed = (root / name).resolve()
+    if not canonical.is_relative_to(skills_root) or not installed.is_relative_to(root.resolve()):
+        return None
+    return canonical, installed
+
+
 def install_root(
     contract: ProjectContract, client: str, explicit_target: str | None
 ) -> Path:
@@ -63,8 +76,11 @@ def check_skills(
     root = install_root(contract, client, explicit_target)
     results: list[dict[str, Any]] = []
     for name in configured_skills(contract, client):
-        canonical = kit_root() / "skills" / name
-        installed = root / name
+        paths = _skill_paths(root, name)
+        if paths is None:
+            results.append({"skill": name, "status": "invalid-name"})
+            continue
+        canonical, installed = paths
         canonical_hash = digest_tree(canonical) if canonical.is_dir() else None
         installed_hash = digest_tree(installed) if installed.is_dir() else None
         if canonical_hash is None:
@@ -94,12 +110,16 @@ def install_skills(
     root.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
     for name in configured_skills(contract, client):
-        canonical = kit_root() / "skills" / name
+        paths = _skill_paths(root, name)
+        if paths is None:
+            results.append({"skill": name, "status": "invalid-name"})
+            continue
+        canonical, target = paths
         if not canonical.is_dir():
             results.append({"skill": name, "status": "missing-canonical"})
             continue
-        target = root / name
-        staging = root / f".{name}.support-kit-staging"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        staging = target.parent / f".{target.name}.support-kit-staging"
         if staging.exists():
             shutil.rmtree(staging)
         shutil.copytree(canonical, staging)
@@ -114,7 +134,7 @@ def install_skills(
         (staging / PROVENANCE).write_text(
             json.dumps(provenance, indent=2) + "\n", encoding="utf-8"
         )
-        backup = root / f".{name}.support-kit-previous"
+        backup = target.parent / f".{target.name}.support-kit-previous"
         if backup.exists():
             shutil.rmtree(backup)
         if target.exists():

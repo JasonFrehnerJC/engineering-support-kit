@@ -10,7 +10,9 @@ from xml.etree import ElementTree
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 MIRO_LINK_RE = re.compile(
-    r'<p><a href="(https://miro\.com/app/board/([^/?"]+)[^"]*)">(.*?)</a>\.?\s*</p>',
+    # The link text may not cross its own </a>, so only a paragraph holding the
+    # board link alone (plus an optional trailing period) becomes an embed.
+    r'<p><a href="(https://miro\.com/app/board/([^/?"]+)[^"]*)">((?:(?!</a>).)*)</a>\.?\s*</p>',
     flags=re.DOTALL,
 )
 DIRECTIVE_RE = re.compile(
@@ -28,6 +30,11 @@ INLINE_COMMENT_MARKER_RE = re.compile(
     r'<ac:inline-comment-marker\b[^>]*\bac:ref="([^"]+)"[^>]*>(.*?)</ac:inline-comment-marker>',
     flags=re.DOTALL,
 )
+
+# Private-use characters keep these placeholders out of every later regex pass;
+# render_storage rejects source text that already contains them.
+CODE_PLACEHOLDER_OPEN = "\ue000code:"
+CODE_PLACEHOLDER_CLOSE = "\ue001"
 
 
 class ConversionError(RuntimeError):
@@ -648,6 +655,8 @@ def render_storage(
     promote_headings: bool = False,
 ) -> str:
     """Render Markdown after the caller has removed host workflow metadata."""
+    if CODE_PLACEHOLDER_OPEN in filtered or CODE_PLACEHOLDER_CLOSE in filtered:
+        raise ConversionError("Source contains reserved private-use characters U+E000/U+E001.")
     filtered, inline_comments = _strip_inline_comment_directives(filtered)
     filtered, directive_replacements, table_directives = _replace_confluence_directives(
         filtered, existing_storage
@@ -661,9 +670,17 @@ def render_storage(
         extensions=["tables", "fenced_code", "sane_lists", "md_in_html"],
         output_format="xhtml",
     )
+    # Later passes rewrite HTML by regex. Park finished code macros behind
+    # placeholders so those passes never see (or edit) code block contents.
+    code_blocks: list[str] = []
+
+    def park_code(match: re.Match[str]) -> str:
+        code_blocks.append(_code_macro(match))
+        return f"{CODE_PLACEHOLDER_OPEN}{len(code_blocks) - 1}{CODE_PLACEHOLDER_CLOSE}"
+
     body = re.sub(
         r'<pre><code(?: class="language-([^"]+)")?>(.*?)</code></pre>',
-        _code_macro,
+        park_code,
         body,
         flags=re.DOTALL,
     )
@@ -697,6 +714,11 @@ def render_storage(
             lambda match: f"<{match.group(1)}h{int(match.group(2)) - 1}>",
             body,
         )
+    body = re.sub(
+        rf"{CODE_PLACEHOLDER_OPEN}(\d+){CODE_PLACEHOLDER_CLOSE}",
+        lambda match: code_blocks[int(match.group(1))],
+        body,
+    )
     body = body.strip() + "\n"
     validate_storage(body)
     return body

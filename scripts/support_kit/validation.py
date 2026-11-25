@@ -4,7 +4,14 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .model import BOUNDARY_KEYS, CLIENTS, SEARCH_KEYS, SOURCE_KEYS, ProjectContract
+from .model import (
+    BOUNDARY_KEYS,
+    CLIENTS,
+    SEARCH_KEYS,
+    SKILL_NAME_PATTERN,
+    SOURCE_KEYS,
+    ProjectContract,
+)
 
 STOP_WORDS = {
     "a",
@@ -24,6 +31,10 @@ STOP_WORDS = {
 def _is_relative_safe_path(value: str) -> bool:
     path = Path(value)
     return bool(value) and not path.is_absolute() and ".." not in path.parts
+
+
+def is_safe_skill_name(value: Any) -> bool:
+    return isinstance(value, str) and re.fullmatch(SKILL_NAME_PATTERN, value) is not None
 
 
 def _is_string_list(value: Any) -> bool:
@@ -162,6 +173,10 @@ def project_errors(contract: ProjectContract) -> list[str]:
                 errors.append(f"adapters.{name}.enabled must be boolean")
             if "skills" in adapter and not _is_string_list(adapter["skills"]):
                 errors.append(f"adapters.{name}.skills must be a string array")
+            elif "skills" in adapter:
+                for skill in adapter["skills"]:
+                    if not is_safe_skill_name(skill):
+                        errors.append(f"adapters.{name}.skills contains unsafe skill name: {skill!r}")
 
     path_values: list[tuple[str, str]] = []
     if isinstance(sources, dict):

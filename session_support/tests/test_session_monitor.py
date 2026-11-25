@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import threading
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import sys
 import tempfile
@@ -138,6 +139,64 @@ class SessionMonitorTests(unittest.TestCase):
         with urlopen(clear_request, timeout=5) as response:
             cleared = json.load(response)
         self.assertIsNone(cleared["decision"]["value"])
+
+    def test_server_rejects_rebinding_and_cross_site_requests(self) -> None:
+        self.append_turn("Continue the current implementation.")
+        monitor = self.monitor()
+        server = mod.create_server(monitor, 0)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_port}"
+
+        def status(path, *, method="GET", headers=None, data=None):
+            request = Request(base + path, data=data, headers=headers or {}, method=method)
+            try:
+                with urlopen(request, timeout=5) as response:
+                    return response.status
+            except HTTPError as error:
+                return error.code
+
+        body = json.dumps({"value": "split", "reason": "new_deliverable"}).encode()
+        json_headers = {"Content-Type": "application/json"}
+        # DNS rebinding: the browser sends the attacker's hostname as Host.
+        self.assertEqual(status("/api/health", headers={"Host": "evil.test"}), 403)
+        self.assertEqual(
+            status("/api/content", method="POST", data=b"{}",
+                   headers={**json_headers, "Host": f"evil.test:{server.server_port}"}),
+            403,
+        )
+        # Cross-site form/fetch posts.
+        self.assertEqual(
+            status("/api/decision", method="POST", data=body,
+                   headers={**json_headers, "Origin": "https://evil.test"}),
+            403,
+        )
+        self.assertEqual(
+            status("/api/decision", method="POST", data=body,
+                   headers={"Content-Type": "text/plain"}),
+            415,
+        )
+        self.assertEqual(
+            status("/api/decision", method="POST", data=b"[]", headers=json_headers), 400
+        )
+        self.assertEqual(
+            status("/api/decision", method="POST", data=b"{}",
+                   headers={**json_headers, "Content-Length": "nope"}),
+            400,
+        )
+        self.assertEqual(status("/api/health", headers={"Host": f"localhost:{server.server_port}"}), 200)
+        self.assertEqual(
+            status("/api/decision", method="POST", data=body,
+                   headers={**json_headers, "Origin": base}),
+            200,
+        )
+
+    def test_dashboard_never_interpolates_session_ids_into_handlers(self) -> None:
+        dashboard = (TOOLS_ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        self.assertNotIn("selectSession('${", dashboard)
+        self.assertIn('data-session-id="${esc(item.id)}"', dashboard)
 
     def test_health_reports_unavailable_dashboard(self) -> None:
         dashboard = mod.HTML_PATH

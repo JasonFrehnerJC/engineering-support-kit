@@ -2,6 +2,16 @@
 
 ## 0.1.0-dev
 
+- Hardened the session monitor's loopback server: requests must carry a
+  loopback `Host`, POSTs must be same-origin `application/json` JSON objects,
+  and malformed bodies return 400 instead of dropping the connection.
+- Fixed a dashboard XSS where a crafted session id could run script via an
+  inline click handler.
+- Rejected skill names that could escape the kit or install folder (contract
+  validation, schema pattern, and an installer guard).
+- Kept fenced code untouched by later passes in both Confluence tools, kept
+  nested list indentation in exports, and stopped a Miro link from swallowing
+  the rest of its paragraph.
 - Defined the shared workflow and core/adapter boundary.
 - Added the project contract schema and shipped-capability registry.
 - Added deterministic project, route, owner, seam, and skill commands.
