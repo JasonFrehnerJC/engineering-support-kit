@@ -87,6 +87,19 @@ DEFAULT_SEMANTIC_POLICY = {
 DEFAULT_PROJECT_CONFIG = TOOLS_ROOT / "project.example.json"
 
 
+def claude_project_dir_name(project_root: Path) -> str:
+    """Return the folder name Claude Code uses for a project's transcripts.
+
+    Claude Code replaces every character that is not an ASCII letter or digit
+    with "-", so "/a/.b_c d" becomes "-a--b-c-d".
+    """
+    return re.sub(r"[^A-Za-z0-9]", "-", str(project_root.resolve()))
+
+
+def claude_project_sessions_root(project_root: Path) -> Path:
+    return Path.home() / ".claude" / "projects" / claude_project_dir_name(project_root)
+
+
 def load_project_config(path: Path) -> dict[str, Any]:
     try:
         config = json.loads(path.expanduser().read_text(encoding="utf-8"))
@@ -1364,6 +1377,10 @@ class SessionMonitor:
         self.selected_session_id: str | None = None
         self.lock = threading.RLock()
         self.history_cache: dict[str, tuple[int, float, dict[str, Any]]] = {}
+        # Shared by every live event stream so N dashboards cost one snapshot.
+        self._cached_snapshot: tuple[float, dict[str, Any]] | None = None
+        # Last state-file content written per path, to skip unchanged rewrites.
+        self._saved_content: dict[Path, str] = {}
 
     def _target(self) -> Path:
         if self.explicit_rollout:
@@ -1404,16 +1421,34 @@ class SessionMonitor:
     def _save(self, rollout: Path, state: ParserState, controls: dict[str, Any]) -> None:
         self.state_root.mkdir(parents=True, exist_ok=True)
         target = self._state_path(state.session_id or rollout.stem)
-        temporary = target.with_suffix(".tmp")
-        temporary.write_text(json.dumps({
+        content = json.dumps({
             "rollout_file": str(rollout),
             "parser_version": PARSER_STATE_VERSION,
             "parser": asdict(state),
             "controls": controls,
-        }), encoding="utf-8")
+        })
+        if self._saved_content.get(target) == content and target.exists():
+            return
+        temporary = target.with_suffix(".tmp")
+        temporary.write_text(content, encoding="utf-8")
         temporary.replace(target)
+        self._saved_content[target] = content
+
+    def cached_snapshot(self, max_age: float = 1.0) -> dict[str, Any]:
+        """Return a snapshot no older than max_age seconds, computing one if needed."""
+        with self.lock:
+            now = time.monotonic()
+            if self._cached_snapshot and now - self._cached_snapshot[0] < max_age:
+                return self._cached_snapshot[1]
+            return self.snapshot()
 
     def snapshot(self) -> dict[str, Any]:
+        with self.lock:
+            payload = self._compute_snapshot()
+            self._cached_snapshot = (time.monotonic(), payload)
+            return payload
+
+    def _compute_snapshot(self) -> dict[str, Any]:
         with self.lock:
             rollout = self._target()
             state = self.source.parse(rollout, self.category_config, self._load_parser_state(rollout))
@@ -2197,6 +2232,18 @@ MAX_POST_BYTES = 1_000_000
 HTML_PATH = Path(os.environ.get("SESSION_MONITOR_DASHBOARD", TOOLS_ROOT / "web" / "index.html"))
 
 
+def state_event(monitor: SessionMonitor) -> str:
+    """Return the next server-sent event for a live state stream."""
+    try:
+        data = json.dumps(monitor.cached_snapshot(), separators=(",", ":"))
+    except Exception as exc:  # e.g. a transcript caught mid-write
+        # An SSE comment keeps the stream open; clients ignore it and keep
+        # their last good state until the next tick.
+        reason = " ".join(str(exc).split())[:200]
+        return f": snapshot unavailable: {reason}\n\n"
+    return f"event: state\ndata: {data}\n\n"
+
+
 def make_handler(monitor: SessionMonitor):
     instance_token = os.environ.get("SESSION_MONITOR_INSTANCE_TOKEN", "")
 
@@ -2217,6 +2264,16 @@ def make_handler(monitor: SessionMonitor):
             port = self.server.server_port
             return {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
 
+        def _discard_body(self) -> None:
+            # Read a rejected request's body so closing the socket does not
+            # reset the connection before the client sees the error reply.
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return
+            if 0 < length <= MAX_POST_BYTES:
+                self.rfile.read(length)
+
         def _reject_foreign_request(self, *, post: bool) -> bool:
             """Reject DNS-rebinding and cross-site requests; return True when rejected.
 
@@ -2229,15 +2286,20 @@ def make_handler(monitor: SessionMonitor):
             allowed = self._allowed_hosts()
             host = (self.headers.get("Host") or "").strip().lower()
             if host not in allowed:
+                if post:
+                    self._discard_body()
                 self._json({"error": "forbidden host"}, HTTPStatus.FORBIDDEN)
                 return True
             origin = (self.headers.get("Origin") or "").strip().lower()
             if origin and origin not in {f"http://{value}" for value in allowed}:
+                if post:
+                    self._discard_body()
                 self._json({"error": "forbidden origin"}, HTTPStatus.FORBIDDEN)
                 return True
             if post:
                 content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
                 if content_type != "application/json":
+                    self._discard_body()
                     self._json(
                         {"error": "Content-Type must be application/json"},
                         HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
@@ -2278,8 +2340,7 @@ def make_handler(monitor: SessionMonitor):
                 self.end_headers()
                 try:
                     while True:
-                        data = json.dumps(monitor.snapshot(), separators=(",", ":"))
-                        self.wfile.write(f"event: state\ndata: {data}\n\n".encode("utf-8"))
+                        self.wfile.write(state_event(monitor).encode("utf-8"))
                         self.wfile.flush()
                         time.sleep(1.0)
                 except (BrokenPipeError, ConnectionResetError, OSError):
@@ -2362,6 +2423,8 @@ def make_handler(monitor: SessionMonitor):
                 self._json(monitor.snapshot())
             except (ValueError, TypeError) as exc:
                 self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            except Exception as exc:  # e.g. no session files yet; reply instead of dropping
+                self._json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     return Handler
 
@@ -2579,8 +2642,7 @@ def main(argv: list[str] | None = None) -> int:
         if configured_root:
             args.sessions_root = configured_path(configured_root, Path(project_config["_base"]))
         elif args.agent == "claude":
-            encoded = str(Path.cwd().resolve()).replace("/", "-")
-            args.sessions_root = Path.home() / ".claude" / "projects" / encoded
+            args.sessions_root = claude_project_sessions_root(Path.cwd())
         elif args.agent == "gemini":
             candidates = []
             for directory in (Path.home() / ".gemini" / "tmp").glob("*"):

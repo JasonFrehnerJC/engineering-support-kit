@@ -12,7 +12,10 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
+
+import com.google.gson.JsonParser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -99,6 +102,41 @@ final class SessionMonitorClientTest {
         SessionMonitorSnapshot snapshot = new SessionMonitorClient(null, stateRoot).fetchSnapshot();
 
         assertFalse(snapshot.connected());
+    }
+
+    @Test
+    void picksFirstExistingMonitorScriptFromProjectSettings(@TempDir Path projectRoot) throws IOException {
+        Path script = projectRoot.resolve("tools/session_monitor.sh");
+        Files.createDirectories(script.getParent());
+        Files.writeString(script, "#!/bin/sh\n");
+        var config = JsonParser.parseString(
+            "{\"monitor_scripts\":[\"missing/monitor.sh\",\"tools/session_monitor.sh\"]}").getAsJsonObject();
+
+        assertEquals(
+            List.of("bash", script.toString(), "start", "--no-open"),
+            SessionMonitorClient.monitorCommand(projectRoot, config).orElseThrow());
+        assertTrue(SessionMonitorClient.monitorCommand(projectRoot, new com.google.gson.JsonObject()).isEmpty());
+    }
+
+    @Test
+    void discoversServerInAnyConfiguredStateRoot(@TempDir Path emptyRoot) {
+        SessionMonitorSnapshot snapshot =
+            new SessionMonitorClient(null, List.of(emptyRoot, stateRoot)).fetchSnapshot();
+
+        assertTrue(snapshot.connected());
+    }
+
+    @Test
+    void readsProjectStateRootAndToleratesBadSettings(@TempDir Path projectRoot) throws IOException {
+        Files.createDirectories(projectRoot.resolve(".engineering-support-kit"));
+        Files.writeString(projectRoot.resolve(SessionMonitorClient.PROJECT_CONFIG), "{\"state_root\":\"/tmp/monitor-state\"}");
+        var roots = SessionMonitorClient.configuredStateRoots(SessionMonitorClient.readProjectConfig(projectRoot));
+        if (System.getenv("SESSION_MONITOR_STATE_ROOT") == null) {
+            assertEquals(Path.of("/tmp/monitor-state"), roots.get(0));
+        }
+
+        Files.writeString(projectRoot.resolve(SessionMonitorClient.PROJECT_CONFIG), "{\"state_root\":{}}");
+        SessionMonitorClient.configuredStateRoots(SessionMonitorClient.readProjectConfig(projectRoot));
     }
 
     private void writeState(String token) throws IOException {

@@ -7,7 +7,12 @@ import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-from markdown_to_confluence_storage import ConversionError, render_storage, validate_storage
+from markdown_to_confluence_storage import (
+    ConversionError,
+    TaskTableSpec,
+    render_storage,
+    validate_storage,
+)
 
 
 @unittest.skipUnless(importlib.util.find_spec("markdown"), "requires the optional Markdown package")
@@ -58,6 +63,44 @@ class StorageRendererTests(unittest.TestCase):
         self.assertNotIn('ac:name="expand"', result)
         self.assertNotIn('ac:name="note"', result)
 
+    def test_raw_br_from_converted_tables_is_self_closed(self) -> None:
+        result = render_storage("| A | B |\n| --- | --- |\n| x<br>y | z |\n")
+        self.assertIn("<td>x<br />y</td>", result)
+
+    def test_task_tables_are_opt_in(self) -> None:
+        source = "| Number | Description | Assignee | Status |\n| --- | --- | --- | --- |\n| 1 | Do it | | Open |\n"
+        self.assertNotIn("data-table-width", render_storage(source))
+        with self.assertRaisesRegex(ConversionError, "task_table spec"):
+            render_storage("<!-- confluence:table: kind=tasks -->\n\n" + source)
+
+        spec = TaskTableSpec(
+            headers=("Number", "Description", "Assignee", "Status"),
+            assignee_column=2,
+            width=1000,
+            columns=(10, 60, 15, 15),
+        )
+        result = render_storage(source, task_table=spec)
+        self.assertIn('<table data-table-width="1000" data-layout="center">', result)
+        self.assertIn('<col style="width: 60%;" />', result)
+
+    def test_existing_assignees_follow_the_task_key_not_the_row(self) -> None:
+        spec = TaskTableSpec(headers=("Number", "Task", "Assignee"), assignee_column=2)
+        existing = (
+            "<table><tbody><tr><th>Number</th><th>Task</th><th>Assignee</th></tr>"
+            "<tr><td>1</td><td>First</td><td><p>Alex</p></td></tr>"
+            "<tr><td>2</td><td>Second</td><td><p>Sam</p></td></tr>"
+            "</tbody></table>"
+        )
+        # A new task 0 was inserted at the top.
+        source = (
+            "| Number | Task | Assignee |\n| --- | --- | --- |\n"
+            "| 0 | New | |\n| 1 | First | |\n| 2 | Second | |\n"
+        )
+        result = render_storage(source, existing_storage=existing, task_table=spec)
+        self.assertIn("<td>0</td>\n<td>New</td>\n<td></td>", result)
+        self.assertIn("<td>1</td>\n<td>First</td>\n<td><p>Alex</p></td>", result)
+        self.assertIn("<td>2</td>\n<td>Second</td>\n<td><p>Sam</p></td>", result)
+
     def test_miro_link_with_following_text_stays_a_link(self) -> None:
         result = render_storage(
             "[Board](https://miro.com/app/board/abc=/) and see [docs](https://e.test/d).\n"
@@ -67,7 +110,8 @@ class StorageRendererTests(unittest.TestCase):
         self.assertIn('<a href="https://e.test/d">docs</a>', result)
 
 
-class StorageValidationTests(unittest.TestCase):
+@unittest.skipUnless(importlib.util.find_spec("markdown"), "requires the optional Markdown package")
+class MiroRenderingTests(unittest.TestCase):
     def test_miro_directive_renders_embed_card_anchor(self) -> None:
         source = '<!-- confluence:miro: boardId="uXjNew=" view:diagram focusWidget="42" focusMode:true -->\n'
         result = render_storage(source)
@@ -96,6 +140,18 @@ class StorageValidationTests(unittest.TestCase):
         self.assertIn('data-layout="wide" data-width="80.50" data-card-appearance="embed"', result)
         self.assertIn("focusWidget=42", result)
 
+
+
+class StorageValidationTests(unittest.TestCase):
     def test_rejects_invalid_xml_without_markdown(self) -> None:
         with self.assertRaisesRegex(ConversionError, "not valid XML"):
             validate_storage("<p>Missing end tag")
+
+    def test_accepts_html_named_entities_but_not_unknown_ones(self) -> None:
+        validate_storage("<p>a&nbsp;b &copy; &amp;</p>")
+        with self.assertRaisesRegex(ConversionError, "not valid XML"):
+            validate_storage("<p>&bogus;</p>")
+
+    def test_task_table_spec_rejects_bad_indexes(self) -> None:
+        with self.assertRaisesRegex(ConversionError, "assignee_column"):
+            TaskTableSpec(headers=("Number", "Task"), assignee_column=5)

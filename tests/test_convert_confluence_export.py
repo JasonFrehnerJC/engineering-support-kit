@@ -57,6 +57,12 @@ class ConvertConfluenceExportTests(unittest.TestCase):
             self.assertIn("```\nitems:\n\n- a\n-\n- b\n```", result.stdout)
             self.assertIn("- a\n  - nested\n- b", result.stdout)
 
+    def test_pipes_in_table_cells_are_escaped(self) -> None:
+        markdown = converter.convert_html_to_markdown(
+            "<table><tr><th>A</th><th>B</th></tr><tr><td>x | y</td><td>z</td></tr></table>"
+        )
+        self.assertIn("| x \\| y | z |", markdown)
+
     def test_multipart_attachment_and_overwrite(self) -> None:
         message = EmailMessage()
         message.make_related()

@@ -23,15 +23,37 @@ through Rider's `Settings > Plugins > Install Plugin from Disk` action.
 
 ## Runtime Contract
 
-- discovers the newest `server-*.json` or legacy `server.json` under
-  `${SESSION_MONITOR_STATE_ROOT:-~/.codex/session-monitor}`
+- discovers the newest `server-*.json` or legacy `server.json` across its state
+  roots (see below)
 - verifies `/api/health` and the saved instance token before trusting a port
 - reads only the sanitized `/api/state` response
 - sends bounded decision mutations only through `/api/decision`
 - opens the existing loopback dashboard for detailed controls
 - never reads rollout files, prompts, responses, commands, or paths
 
-Set `SESSION_MONITOR_COMMAND` when `codex-monitor` is not installed at
-`/opt/homebrew/bin/codex-monitor` and the current project does not contain
-`Assets/JF/Tools~/ai/session_monitor.sh` (or the older
-`Assets/JF/Tools/ai/session_monitor.sh`).
+## Project Settings
+
+The plugin holds no project-specific paths. A project can add an optional
+`.engineering-support-kit/session-monitor.json`:
+
+```json
+{
+  "state_root": "~/.engineering-session-monitor",
+  "monitor_scripts": [
+    "/usr/local/bin/session-monitor",
+    "tools/session_monitor.sh"
+  ]
+}
+```
+
+- `state_root` should match the monitor's own `state_root` setting.
+- `monitor_scripts` lists candidates for the **Start monitor** action, in order.
+  Each entry is absolute, `~/`-relative, or relative to the project root. The
+  first existing file wins; executable files run directly and anything else
+  runs through `bash`, always with `start --no-open`.
+
+State roots are searched in this order: `SESSION_MONITOR_STATE_ROOT` (which
+replaces the rest when set), the project's `state_root`,
+`~/.engineering-session-monitor` (the example config's root), then
+`~/.codex/session-monitor` (the monitor's built-in fallback).
+`SESSION_MONITOR_COMMAND` overrides `monitor_scripts` for starting the monitor.

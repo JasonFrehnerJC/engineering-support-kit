@@ -93,6 +93,28 @@ and preservation of supported native elements from an optional
 page directives and omit regions, and handle draft tracking and publishing.
 The renderer returns XHTML and performs no file or network operations.
 
+Task tables are opt-in. A host that keeps them passes a `TaskTableSpec`
+naming the headers that mark a task table, the assignee and key columns, and
+optional width and column widths:
+
+```python
+from markdown_to_confluence_storage import TaskTableSpec, render_storage
+
+spec = TaskTableSpec(
+    headers=("Number", "Description", "Assignee", "Status"),
+    assignee_column=2,
+    key_column=0,
+    width=1262,
+    columns=(8, 64, 14, 14),
+)
+body = render_storage(markdown, existing_storage=current, task_table=spec)
+```
+
+Without a spec, no table is treated as a task table and a
+`confluence:table: kind=tasks` directive is an error. Existing assignees are
+carried over by matching the key cell (for example the task number), so
+inserting or reordering rows keeps each assignee with its task.
+
 ## Read-Only Template Heading Layout
 
 With the kit's `scripts` directory on the Python import path, call

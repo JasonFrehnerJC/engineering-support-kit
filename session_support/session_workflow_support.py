@@ -12,7 +12,7 @@ from typing import Callable, Sequence
 DEFAULT_SESSIONS_ROOT = Path.home() / ".codex/sessions"
 DEFAULT_CATEGORY_CONFIG = Path(__file__).resolve().with_name("categories.example.json")
 ARTIFACT_PATH_PATTERN = re.compile(
-    r"(?P<path>(?:/[\w./@+-]+|Assets/[\w./@+-]+|[\w.-]+/[\w./@+-]+)"
+    r"(?P<path>(?:/[\w./@+-]+|[\w.-]+/[\w./@+-]+)"
     r"\.(?:md|txt|json|jsonl|schema|prompt))"
 )
 ROLLOUT_ID_PATTERN = re.compile(
@@ -342,6 +342,8 @@ class SessionSummary:
     rollout_file: Path
     session_id: str
     turns: tuple[TurnSummary, ...]
+    # Project-supplied rules from the category config's "split_helper_candidates".
+    helper_rules: tuple[dict, ...] = ()
 
     def helper_turn_count(self) -> int:
         return sum(1 for turn in self.turns if turn.helper_invocations)
@@ -370,34 +372,34 @@ class SessionSummary:
             flags.append("low helper coverage")
         return flags
 
-    def ollama_candidate_recommendations(self) -> list[str]:
-        if self.verdict() != "split recommended":
+    def helper_candidate_recommendations(self) -> list[str]:
+        """Suggest project helper scripts for bounded artifacts in a session to split.
+
+        Each rule names a "script", the "keywords" that trigger it, a "reason",
+        and optionally the "artifact_suffixes" it accepts. The kit ships no
+        rules; projects list their own helpers in the category config.
+        """
+        if self.verdict() != "split recommended" or not self.helper_rules:
             return []
 
         recommendations: list[str] = []
         seen_scripts: set[str] = set()
-
-        def add(script: str, artifact: str, reason: str) -> None:
-            if script in seen_scripts:
-                return
-            seen_scripts.add(script)
-            recommendations.append(f"{script} {artifact} ({reason})")
-
         for turn in reversed(self.turns):
             text = _turn_text(turn)
             artifact = _first_artifact(text, (".md", ".txt", ".json", ".jsonl"))
             if not artifact:
                 continue
-
-            if _has_any(text, ("review comment", "review-comment", "pr comment", "copied feedback", "review feedback")):
-                add("ollama_review_comment_classifier.sh", artifact, "bounded review-comment artifact")
-            if _has_any(text, ("follow-up", "followup", "session export", "session summary", "rollout")):
-                add("ollama_session_followup_extract.sh", artifact, "bounded session/follow-up artifact")
-            if _has_any(text, ("drift candidate", "drift-candidate", "doc drift", "drift triage")):
-                add("ollama_doc_drift_triage.sh", artifact, "bounded drift-candidate artifact")
-            if _has_any(text, ("summarize", "summary", "summarise")) and artifact.endswith((".md", ".txt")):
-                add("ollama_doc_summarize.sh", artifact, "bounded prose artifact")
-
+            for rule in self.helper_rules:
+                script = str(rule.get("script") or "")
+                keywords = [str(value) for value in rule.get("keywords") or []]
+                suffixes = tuple(str(value) for value in rule.get("artifact_suffixes") or ())
+                if not script or script in seen_scripts or not _has_any(text, keywords):
+                    continue
+                if suffixes and not artifact.endswith(suffixes):
+                    continue
+                seen_scripts.add(script)
+                reason = str(rule.get("reason") or "bounded artifact")
+                recommendations.append(f"{script} {artifact} ({reason})")
         return recommendations
 
     def verdict(self) -> str:
@@ -429,7 +431,7 @@ class SessionSummary:
             "flags": self.split_warning_flags(),
             "verdict": self.verdict(),
             "drift_label": self.drift_label(),
-            "ollama_candidate_recommendations": self.ollama_candidate_recommendations(),
+            "helper_candidate_recommendations": self.helper_candidate_recommendations(),
             "turn_details": [turn.as_json() for turn in self.turns],
         }
 
@@ -499,7 +501,13 @@ def parse_rollout(
                 current_turn_user_messages = []
                 current_turn_helper_invocations = []
 
-    return SessionSummary(rollout_file=path, session_id=session_id or path.stem, turns=tuple(turns))
+    rules = category_config.get("split_helper_candidates") or []
+    return SessionSummary(
+        rollout_file=path,
+        session_id=session_id or path.stem,
+        turns=tuple(turns),
+        helper_rules=tuple(rule for rule in rules if isinstance(rule, dict)),
+    )
 
 
 def render_split_report(summary: SessionSummary) -> str:
@@ -522,9 +530,9 @@ def render_split_report(summary: SessionSummary) -> str:
                 "Recommendation: split discovery/reply/doc work from the current implementation or review seam.",
             ]
         )
-        candidates = summary.ollama_candidate_recommendations()
+        candidates = summary.helper_candidate_recommendations()
         if candidates:
-            lines.append("Ollama Candidates:")
+            lines.append("Helper Candidates:")
             lines.extend(f"- {candidate}" for candidate in candidates)
     elif summary.active_category_count() >= 3:
         lines.extend(

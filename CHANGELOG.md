@@ -2,6 +2,25 @@
 
 ## 0.1.0-dev
 
+- Contract validation reports malformed field types instead of crashing, and
+  every command except `project.validate` refuses an invalid contract.
+- The Claude sessions root now matches Claude Code's folder encoding, so
+  project paths containing `.`, `_`, or spaces resolve.
+- Moved project-specific bindings out of shipped code: the Rider plugin reads
+  start scripts and its state root from an optional
+  `.engineering-support-kit/session-monitor.json`, and searches the example
+  and fallback state roots; split-report helper suggestions come from the
+  category config's `split_helper_candidates` (JSON key renamed to
+  `helper_candidate_recommendations`). The hygiene scan now covers adapters,
+  tests, and docs, and reads private terms from an untracked local file.
+- Live event streams share one snapshot per second, unchanged state is no
+  longer rewritten, a failed snapshot no longer ends the stream, and POST
+  handler failures return JSON errors.
+- Confluence storage task tables are opt-in through `TaskTableSpec`, and
+  existing assignees follow the task key instead of the row position.
+- The storage validator accepts HTML named entities, raw `<br>`/`<hr>` are
+  self-closed, the export converter escapes pipes in table cells, and
+  Markdown-dependent renderer tests skip when Markdown is not installed.
 - Hardened the session monitor's loopback server: requests must carry a
   loopback `Host`, POSTs must be same-origin `application/json` JSON objects,
   and malformed bodies return 400 instead of dropping the connection.

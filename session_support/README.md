@@ -72,6 +72,11 @@ category and phase accumulation remain advisory. Category rules may enable
 bounded inheritance for short unmatched follow-ups so terse continuation turns
 retain the preceding workflow category.
 
+Category rules may also list `split_helper_candidates`: project helper scripts
+to suggest when a split is recommended. Each rule gives a `script`, the
+`keywords` that trigger it, a `reason`, and optionally the
+`artifact_suffixes` it accepts. The kit ships no helper rules of its own.
+
 Set `"match_user_message_first": true` in the category rules to classify each
 turn from the user's request alone first. The agent's final message is
 consulted only when the request matches no rule and short-follow-up

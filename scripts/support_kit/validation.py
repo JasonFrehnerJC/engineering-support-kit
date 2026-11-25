@@ -41,6 +41,15 @@ def _is_string_list(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
+def _strings(value: Any) -> list[str]:
+    """Return the string items of a list, ignoring anything malformed.
+
+    Type errors are reported by the per-field checks; later cross-field checks
+    use this so a malformed contract yields errors instead of a crash.
+    """
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
 def _prefix_match(path: str, prefix: str) -> bool:
     path = path.replace("\\", "/").strip("/")
     prefix = prefix.replace("\\", "/").strip("/")
@@ -130,7 +139,7 @@ def project_errors(contract: ProjectContract) -> list[str]:
             for key in ("path_prefixes", "contains", "sources"):
                 if not _is_string_list(rule.get(key)):
                     errors.append(f"{location}.{key} must be a string array")
-            for prefix in rule.get("path_prefixes", []):
+            for prefix in _strings(rule.get("path_prefixes")):
                 normalized = prefix.replace("\\", "/").strip("/").lower()
                 prior = prefixes.get(normalized)
                 if prior and prior != owner:
@@ -156,6 +165,8 @@ def project_errors(contract: ProjectContract) -> list[str]:
                     if not isinstance(action.get(key), str):
                         errors.append(f"{location}.{key} must be a string")
                 action_id = action.get("id")
+                if not isinstance(action_id, str):
+                    continue
                 if action_id in seen:
                     errors.append(f"duplicate action id in {group}: {action_id}")
                 seen.add(action_id)
@@ -181,29 +192,29 @@ def project_errors(contract: ProjectContract) -> list[str]:
     path_values: list[tuple[str, str]] = []
     if isinstance(sources, dict):
         for key in SOURCE_KEYS:
-            for value in sources.get(key, []):
+            for value in _strings(sources.get(key)):
                 path_values.append((f"sources.{key}", value))
     if isinstance(search, dict):
         for key in ("code_roots", "documentation_roots"):
-            for value in search.get(key, []):
+            for value in _strings(search.get(key)):
                 path_values.append((f"search.{key}", value))
     if isinstance(boundaries, dict):
         for key in BOUNDARY_KEYS:
-            for value in boundaries.get(key, []):
+            for value in _strings(boundaries.get(key)):
                 path_values.append((f"boundaries.{key}", value))
     if isinstance(rules, list):
         for index, rule in enumerate(rules):
             if not isinstance(rule, dict):
                 continue
             for key in ("path_prefixes", "sources"):
-                for value in rule.get(key, []):
+                for value in _strings(rule.get(key)):
                     path_values.append((f"ownership_rules[{index}].{key}", value))
 
     for location, value in path_values:
         if not _is_relative_safe_path(value):
             errors.append(f"{location} contains unsafe or absolute path: {value!r}")
 
-    prohibited = boundaries.get("prohibited_paths", []) if isinstance(boundaries, dict) else []
+    prohibited = _strings(boundaries.get("prohibited_paths")) if isinstance(boundaries, dict) else []
     for location, value in path_values:
         if location.startswith("boundaries."):
             continue
@@ -215,11 +226,11 @@ def project_errors(contract: ProjectContract) -> list[str]:
         declared_sources: list[str] = []
         if isinstance(sources, dict):
             for key in SOURCE_KEYS:
-                declared_sources.extend(sources.get(key, []))
+                declared_sources.extend(_strings(sources.get(key)))
         if isinstance(rules, list):
             for rule in rules:
                 if isinstance(rule, dict):
-                    declared_sources.extend(rule.get("sources", []))
+                    declared_sources.extend(_strings(rule.get("sources")))
         for value in sorted(set(declared_sources)):
             if not (contract.repository_root / value).exists():
                 errors.append(f"declared source does not exist: {value}")
