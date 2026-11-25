@@ -10,7 +10,7 @@
   start scripts and its state root from an optional
   `.engineering-support-kit/session-monitor.json`, and searches the example
   and fallback state roots; split-report helper suggestions come from the
-  category config's `helper_recommendations` (JSON key renamed to
+  category config's `split_helper_candidates` (JSON key renamed to
   `helper_candidate_recommendations`). The hygiene scan now covers adapters,
   tests, and docs, and reads private terms from an untracked local file.
 - Live event streams share one snapshot per second, unchanged state is no

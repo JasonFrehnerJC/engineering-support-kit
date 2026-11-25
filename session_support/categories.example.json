@@ -38,7 +38,7 @@
   },
   "match_user_message_first": false,
   "fallback_category": "other",
-  "helper_recommendations": [
+  "split_helper_candidates": [
     {
       "script": "tools/summarize_doc.sh",
       "keywords": ["summarize", "summary"],

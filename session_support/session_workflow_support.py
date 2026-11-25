@@ -342,7 +342,7 @@ class SessionSummary:
     rollout_file: Path
     session_id: str
     turns: tuple[TurnSummary, ...]
-    # Project-supplied rules from the category config's "helper_recommendations".
+    # Project-supplied rules from the category config's "split_helper_candidates".
     helper_rules: tuple[dict, ...] = ()
 
     def helper_turn_count(self) -> int:
@@ -501,7 +501,7 @@ def parse_rollout(
                 current_turn_user_messages = []
                 current_turn_helper_invocations = []
 
-    rules = category_config.get("helper_recommendations") or []
+    rules = category_config.get("split_helper_candidates") or []
     return SessionSummary(
         rollout_file=path,
         session_id=session_id or path.stem,
