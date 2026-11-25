@@ -40,6 +40,23 @@ class ConvertConfluenceExportTests(unittest.TestCase):
             self.assertIn("## Install", result.stdout)
             self.assertFalse(source.with_suffix(".md").exists())
 
+    def test_code_indentation_and_nested_lists_survive_conversion(self) -> None:
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "export.html"
+            source.write_text(
+                "<html><body><h1>Sample manual</h1>"
+                "<pre>def f():\n    # step one\n    return 1</pre>"
+                "<pre>items:\n\n- a\n-\n- b</pre>"
+                "<ul><li>a<ul><li>nested</li></ul></li><li>b</li></ul>"
+                "</body></html>"
+            )
+            result = self.run_cli(str(source), "--stdout", "--profile", "tdd")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("```\ndef f():\n    # step one\n    return 1\n```", result.stdout)
+            self.assertNotIn("## step one", result.stdout)
+            self.assertIn("```\nitems:\n\n- a\n-\n- b\n```", result.stdout)
+            self.assertIn("- a\n  - nested\n- b", result.stdout)
+
     def test_multipart_attachment_and_overwrite(self) -> None:
         message = EmailMessage()
         message.make_related()

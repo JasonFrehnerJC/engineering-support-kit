@@ -37,6 +37,36 @@ class StorageRendererTests(unittest.TestCase):
             render_storage(source)
 
 
+    def test_later_passes_leave_code_block_contents_alone(self) -> None:
+        source = (
+            "## Doc\n\n```html\n"
+            "<details><summary>S</summary>body</details>\n"
+            "<blockquote><p>NOTE: hi</p></blockquote>\n"
+            "<h2>x</h2>\n"
+            "<table><tr><td>a</td></tr></table>\n"
+            "```\n"
+        )
+        result = render_storage(source, strip_leading_h1=False, promote_headings=True)
+        self.assertIn("<h1>Doc</h1>", result)
+        self.assertIn(
+            "<![CDATA[<details><summary>S</summary>body</details>\n"
+            "<blockquote><p>NOTE: hi</p></blockquote>\n"
+            "<h2>x</h2>\n"
+            "<table><tr><td>a</td></tr></table>\n]]>",
+            result,
+        )
+        self.assertNotIn('ac:name="expand"', result)
+        self.assertNotIn('ac:name="note"', result)
+
+    def test_miro_link_with_following_text_stays_a_link(self) -> None:
+        result = render_storage(
+            "[Board](https://miro.com/app/board/abc=/) and see [docs](https://e.test/d).\n"
+        )
+        self.assertNotIn("data-card-appearance", result)
+        self.assertIn("and see", result)
+        self.assertIn('<a href="https://e.test/d">docs</a>', result)
+
+
 class StorageValidationTests(unittest.TestCase):
     def test_miro_directive_renders_embed_card_anchor(self) -> None:
         source = '<!-- confluence:miro: boardId="uXjNew=" view:diagram focusWidget="42" focusMode:true -->\n'

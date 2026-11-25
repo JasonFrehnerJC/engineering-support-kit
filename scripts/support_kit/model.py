@@ -21,6 +21,10 @@ BOUNDARY_KEYS = ("private_paths", "generated_paths", "prohibited_paths")
 SEARCH_KEYS = ("code_roots", "documentation_roots", "exclude")
 CLIENTS = ("codex", "claude", "gemini", "jetbrains", "shell")
 
+# A skill name is one or more slash-separated segments that each start with a
+# letter or digit, so it can never be empty, absolute, or contain "..".
+SKILL_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$"
+
 
 @dataclass(frozen=True)
 class ProjectContract:

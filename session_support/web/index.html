@@ -96,11 +96,14 @@ function hideChartTip(){byId('chart-tooltip').hidden=true}
 async function loadHistory(){
  try{
   const data=await readJsonResponse(await fetch('/api/history',{cache:'no-store'}));
-  const html=data.sessions.map(item=>`<div class="session-row ${item.selected?'selected':''}" onclick="selectSession('${esc(item.id)}')" title="${esc(Object.entries(item.categories).map(x=>x.join(': ')).join(', ')||'no categories')}"><span class="session-id">${esc(item.started_at||item.id)}</span><span class="session-repo">${esc(item.repository||'unknown repo')}</span><span>${item.completed_turns} turns</span><span>${compact(item.total_tokens)} tok</span><span>${duration(item.elapsed_seconds)}</span><span>${item.subagents==null?'—':item.subagents} agents</span><span>${esc(item.warning)}</span></div>`).join('')||'<span class="muted">No recent primary sessions.</span>';
+  const html=data.sessions.map(item=>`<div class="session-row ${item.selected?'selected':''}" data-session-id="${esc(item.id)}" title="${esc(Object.entries(item.categories).map(x=>x.join(': ')).join(', ')||'no categories')}"><span class="session-id">${esc(item.started_at||item.id)}</span><span class="session-repo">${esc(item.repository||'unknown repo')}</span><span>${item.completed_turns} turns</span><span>${compact(item.total_tokens)} tok</span><span>${duration(item.elapsed_seconds)}</span><span>${item.subagents==null?'—':item.subagents} agents</span><span>${esc(item.warning)}</span></div>`).join('')||'<span class="muted">No recent primary sessions.</span>';
   setHtml('session-list',JSON.stringify(data.sessions),html);
  }catch(e){setHtml('session-list','error',`<span class="error">${esc(e.message)}</span>`)}
 }
 async function selectSession(id){await post('/api/session',{id});await loadHistory()}
+// Session ids come from transcript files: read them from a data attribute, never
+// interpolate them into inline handler source.
+byId('session-list').addEventListener('click',event=>{const row=event.target.closest('[data-session-id]');if(row)selectSession(row.dataset.sessionId)});
 function selectedPhaseIndex(){return Number(byId('phase-index').value||0)}
 async function editPhase(action){await post('/api/phase-history',{action,index:selectedPhaseIndex(),name:byId('phase-name').value});byId('phase-name').value=''}
 async function saveThresholds(){await post('/api/thresholds',{turns:Number(byId('threshold-turns').value),categories:Number(byId('threshold-categories').value),phases:Number(byId('threshold-phases').value),helper_coverage:Number(byId('threshold-helper').value)/100,helper_min_turns:Number(byId('threshold-helper-min').value),context_ratio:Number(byId('threshold-context').value)/100})}

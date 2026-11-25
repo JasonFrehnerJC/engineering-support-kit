@@ -5,6 +5,32 @@ import re
 from collections.abc import Sequence
 
 
+def check_heading_order(
+    headings: Sequence[str],
+    required: Sequence[str],
+    *,
+    optional_tail: Sequence[str] = (),
+) -> tuple[tuple[str, ...], bool, tuple[str, ...]]:
+    """Return missing required headings, an order violation, and early tail headings."""
+    positions: dict[str, int] = {}
+    for index, heading in enumerate(headings):
+        positions.setdefault(heading, index)
+
+    missing = tuple(heading for heading in required if heading not in positions)
+    required_positions = [positions[heading] for heading in required if heading in positions]
+    out_of_order = any(
+        previous >= current for previous, current in zip(required_positions, required_positions[1:])
+    )
+    early_tail = ()
+    if required_positions:
+        last_required = required_positions[-1]
+        early_tail = tuple(
+            heading for heading in optional_tail
+            if heading in positions and positions[heading] < last_required
+        )
+    return missing, out_of_order, early_tail
+
+
 def check_heading_layout(
     headings: Sequence[str],
     *,

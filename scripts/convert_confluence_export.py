@@ -556,13 +556,35 @@ class MarkdownBuilder(HTMLParser):
         title = " ".join(part.strip() for part in self.title_parts if part.strip())
         body = "".join(self.out)
         body = body.replace("\xa0", " ")
+        body, fences = protect_fences(body)
         body = re.sub(r"[ \t]+\n", "\n", body)
         body = re.sub(r"\n{3,}", "\n\n", body)
-        body = re.sub(r"(?m)^[ \t]+", "", body)
-        body = body.strip() + "\n"
+        # Drop whitespace left at line starts by collapsed inline text, but keep
+        # the indentation the builder emits for nested list items.
+        body = re.sub(r"(?m)^[ \t]+(?![ \t]|(?:[-*]|\d+\.) )", "", body)
+        body = restore_fences(body.strip(), fences) + "\n"
         if title and not body.startswith("# "):
             body = f"# {title}\n\n{body}"
         return body
+
+
+FENCE_PLACEHOLDER_RE = re.compile("\ue000fence:(\\d+)\ue001")
+FENCED_BLOCK_RE = re.compile(r"(?ms)^```[^\n]*\n.*?^```[ \t]*$")
+
+
+def protect_fences(markdown: str) -> tuple[str, List[str]]:
+    """Swap fenced code blocks for placeholders so cleanup regexes leave them alone."""
+    fences: List[str] = []
+
+    def park(match: re.Match[str]) -> str:
+        fences.append(match.group(0))
+        return f"\ue000fence:{len(fences) - 1}\ue001"
+
+    return FENCED_BLOCK_RE.sub(park, markdown), fences
+
+
+def restore_fences(markdown: str, fences: Sequence[str]) -> str:
+    return FENCE_PLACEHOLDER_RE.sub(lambda match: fences[int(match.group(1))], markdown)
 
 
 def render_markdown_table(rows: Sequence[Sequence[str]]) -> str:
@@ -899,6 +921,8 @@ def rewrite_image_refs(markdown: str, attachments: dict[str, Attachment], output
 
 
 def normalize_markdown(markdown: str, options: ConversionOptions) -> str:
+    # Every pass below is line-oriented cleanup for prose; none may touch code.
+    markdown, fences = protect_fences(markdown)
     if options.profile.add_conversion_note:
         markdown = add_conversion_note(markdown)
     markdown = normalize_heading_hierarchy(markdown)
@@ -909,14 +933,14 @@ def normalize_markdown(markdown: str, options: ConversionOptions) -> str:
     markdown = normalize_list_spacing(markdown)
     markdown = remove_lone_bullet_lines(markdown)
     if options.profile.normalize_mermaid:
-        markdown = convert_diagram_fences(markdown)
+        fences = [convert_diagram_fences(fence) for fence in fences]
     if options.profile.repair_pseudo_tables:
         markdown = repair_pseudo_tables(markdown, options.table_headers)
     if options.generate_contents:
         markdown = generate_contents_section(markdown)
     markdown = re.sub(r"[ \t]+\n", "\n", markdown)
     markdown = re.sub(r"\n{3,}", "\n\n", markdown).strip() + "\n"
-    return markdown
+    return restore_fences(markdown, fences)
 
 
 def run_conversion(options: ConversionOptions) -> tuple[str, ConversionReport, dict[str, bytes]]:

@@ -2193,6 +2193,7 @@ def render_status(snapshot: dict[str, Any]) -> str:
     ]) + "\n"
 
 
+MAX_POST_BYTES = 1_000_000
 HTML_PATH = Path(os.environ.get("SESSION_MONITOR_DASHBOARD", TOOLS_ROOT / "web" / "index.html"))
 
 
@@ -2212,7 +2213,41 @@ def make_handler(monitor: SessionMonitor):
             self.end_headers()
             self.wfile.write(data)
 
+        def _allowed_hosts(self) -> set[str]:
+            port = self.server.server_port
+            return {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+
+        def _reject_foreign_request(self, *, post: bool) -> bool:
+            """Reject DNS-rebinding and cross-site requests; return True when rejected.
+
+            The server binds to loopback, but a browser will still deliver
+            requests from any page. Requiring a loopback Host defeats DNS
+            rebinding; requiring a same-origin Origin and a JSON content type on
+            POST forces cross-site writes through a CORS preflight this server
+            never approves.
+            """
+            allowed = self._allowed_hosts()
+            host = (self.headers.get("Host") or "").strip().lower()
+            if host not in allowed:
+                self._json({"error": "forbidden host"}, HTTPStatus.FORBIDDEN)
+                return True
+            origin = (self.headers.get("Origin") or "").strip().lower()
+            if origin and origin not in {f"http://{value}" for value in allowed}:
+                self._json({"error": "forbidden origin"}, HTTPStatus.FORBIDDEN)
+                return True
+            if post:
+                content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if content_type != "application/json":
+                    self._json(
+                        {"error": "Content-Type must be application/json"},
+                        HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    )
+                    return True
+            return False
+
         def do_GET(self) -> None:  # noqa: N802
+            if self._reject_foreign_request(post=False):
+                return
             route = urlparse(self.path).path
             if route == "/api/health":
                 self._json({
@@ -2275,10 +2310,16 @@ def make_handler(monitor: SessionMonitor):
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_POST(self) -> None:  # noqa: N802
+            if self._reject_foreign_request(post=True):
+                return
             route = urlparse(self.path).path
-            length = int(self.headers.get("Content-Length", "0"))
             try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 0 or length > MAX_POST_BYTES:
+                    raise ValueError("request body too large")
                 payload = json.loads(self.rfile.read(length) or b"{}")
+                if not isinstance(payload, dict):
+                    raise ValueError("request body must be a JSON object")
                 if route == "/api/phase":
                     value = str(payload.get("phase") or "").strip()
                     monitor.set_phase(None if value.lower() == "auto" else value)

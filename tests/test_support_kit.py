@@ -137,6 +137,30 @@ class SupportKitTests(unittest.TestCase):
             )
             self.assertEqual(payload(drifted)["status"], "drift")
 
+    def test_skill_name_traversal_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            contract = json.loads(CONTRACT.read_text())
+            contract["project"]["repository_root"] = str(FIXTURE)
+            contract["adapters"]["codex"]["skills"] = ["../docs", "repository-orientation"]
+            path = temp_path / "contract.json"
+            path.write_text(json.dumps(contract))
+            # repository_root is absolute here, so only the skill error matters.
+            errors = payload(run_cli("project.validate", contract=path))["result"]["errors"]
+            self.assertTrue(any("unsafe skill name: '../docs'" in item for item in errors))
+
+            target = temp_path / "install"
+            sibling = temp_path / "docs"
+            sibling.mkdir()
+            (sibling / "keep.md").write_text("keep")
+            result = run_cli("skills.install", "--client", "codex", "--target", str(target), contract=path)
+            data = payload(result)
+            self.assertEqual(result.returncode, 1)
+            statuses = {item["skill"]: item["status"] for item in data["result"]["skills"]}
+            self.assertEqual(statuses["../docs"], "invalid-name")
+            self.assertEqual(statuses["repository-orientation"], "installed")
+            self.assertEqual((sibling / "keep.md").read_text(), "keep")
+
     def test_removal_property_fixture_keeps_project_truth(self) -> None:
         required = [
             FIXTURE / "AGENTS.md",
