@@ -57,6 +57,51 @@ class ConvertConfluenceExportTests(unittest.TestCase):
             self.assertIn("```\nitems:\n\n- a\n-\n- b\n```", result.stdout)
             self.assertIn("- a\n  - nested\n- b", result.stdout)
 
+    def test_body_text_that_looks_like_markdown_blocks_is_escaped(self) -> None:
+        markdown = converter.convert_html_to_markdown(
+            "<p># not a heading</p><p>1. not a list</p><p>- dash text</p>"
+            "<p>&gt; not a quote</p><p>---</p><p>#hashtag stays</p>"
+            "<ol><li>real item</li></ol>"
+        )
+        for expected in (
+            "\\# not a heading", "1\\. not a list", "\\- dash text",
+            "\\> not a quote", "\\---", "#hashtag stays", "1. real item",
+        ):
+            self.assertIn(expected, markdown)
+
+    def test_code_containing_backticks_gets_a_longer_fence(self) -> None:
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "export.html"
+            source.write_text(
+                "<html><body><h1>Sample manual</h1>"
+                "<pre>run ```x``` here\n\n\n# not a heading</pre>"
+                "<p>Use <code>a`b</code> inline.</p></body></html>"
+            )
+            result = self.run_cli(str(source), "--stdout", "--profile", "tdd")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("````\nrun ```x``` here\n\n\n# not a heading\n````", result.stdout)
+            self.assertIn("``a`b``", result.stdout)
+
+    def test_lists_headings_and_code_inside_table_cells_stay_in_the_cell(self) -> None:
+        markdown = converter.convert_html_to_markdown(
+            "<table><tr><th>A</th><th>B</th></tr>"
+            "<tr><td><ul><li>one</li><li>two</li></ul></td>"
+            "<td><h3>Head</h3><p>para</p></td></tr>"
+            "<tr><td>\n   spaced\n   text </td><td><pre>a\nb</pre></td></tr></table>"
+        )
+        self.assertEqual(
+            markdown,
+            "| A | B |\n| --- | --- |\n"
+            "| - one<br>- two | Head<br>para |\n"
+            "| spaced text | a<br>b |\n",
+        )
+
+    def test_link_wrapping_inline_code_keeps_its_url(self) -> None:
+        markdown = converter.convert_html_to_markdown(
+            '<p>See <a href="https://e.test/x"><code>cfg</code></a> now</p>'
+        )
+        self.assertEqual(markdown, "See `cfg` (https://e.test/x) now\n")
+
     def test_pipes_in_table_cells_are_escaped(self) -> None:
         markdown = converter.convert_html_to_markdown(
             "<table><tr><th>A</th><th>B</th></tr><tr><td>x | y</td><td>z</td></tr></table>"

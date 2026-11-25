@@ -2,6 +2,11 @@
 
 ## 0.1.0-dev
 
+- Confluence export converter: escape body text that Markdown would read as a
+  heading, list, quote, rule, or fence; use a longer fence (and inline span)
+  when code contains backticks; keep lists, headings, paragraphs, and code
+  inside table cells as `<br>`-separated cell text instead of spilling them
+  before the table; and keep a link's URL when its text is inline code.
 - Contract validation reports malformed field types instead of crashing, and
   every command except `project.validate` refuses an invalid contract.
 - The Claude sessions root now matches Claude Code's folder encoding, so

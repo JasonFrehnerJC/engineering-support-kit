@@ -367,6 +367,23 @@ class MarkdownBuilder(HTMLParser):
         if text:
             self.out.append(text)
 
+    @property
+    def in_cell(self) -> bool:
+        return bool(self.table_depth) and self.current_cell_parts is not None
+
+    def cell_break(self) -> None:
+        """Mark a block boundary inside a table cell; cells render it as <br>."""
+        self.current_cell_parts.append("\n")
+
+    def at_line_start(self) -> bool:
+        return not self.out or self.out[-1].endswith("\n")
+
+    def emit_text(self, text: str) -> None:
+        """Emit body text, escaping it when it would start a Markdown block."""
+        if self.at_line_start():
+            text = escape_line_start(text.lstrip())
+        self.emit(text)
+
     def ensure_paragraph_break(self) -> None:
         if not self.out:
             return
@@ -396,15 +413,25 @@ class MarkdownBuilder(HTMLParser):
                 self.emit("\n")
             return
         if tag in self.BLOCK_TAGS or tag == "p":
-            self.ensure_paragraph_break()
+            if self.in_cell:
+                self.cell_break()
+            else:
+                self.ensure_paragraph_break()
             return
         if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+            # Markdown cells cannot hold headings; keep the text on its own line.
+            if self.in_cell:
+                self.cell_break()
+                return
             self.ensure_paragraph_break()
             self.emit("#" * min(int(tag[1]), 6) + " ")
             return
         if tag in {"ul", "ol"}:
             self.list_stack.append({"tag": tag, "count": 0})
-            self.ensure_line_break()
+            if self.in_cell:
+                self.cell_break()
+            else:
+                self.ensure_line_break()
             return
         if tag == "li":
             indent = "  " * max(len(self.list_stack) - 1, 0)
@@ -413,10 +440,16 @@ class MarkdownBuilder(HTMLParser):
                 marker = f"{self.list_stack[-1]['count']}. "
             else:
                 marker = "- "
-            self.emit(indent + marker)
+            if self.in_cell:
+                # Cells cannot hold Markdown lists; keep one item per line.
+                self.cell_break()
+                self.current_cell_parts.append(marker)
+            else:
+                self.emit(indent + marker)
             return
         if tag == "pre":
-            self.ensure_paragraph_break()
+            if not self.in_cell:
+                self.ensure_paragraph_break()
             self.in_pre = True
             self.pre_parts = []
             return
@@ -465,28 +498,50 @@ class MarkdownBuilder(HTMLParser):
             self.in_title = False
             return
         if tag in {"p", "div", "section", "article", "header", "footer", "aside"}:
-            self.ensure_paragraph_break()
+            if self.in_cell:
+                self.cell_break()
+            else:
+                self.ensure_paragraph_break()
             return
         if tag in {"h1", "h2", "h3", "h4", "h5", "h6"}:
-            self.ensure_paragraph_break()
+            if self.in_cell:
+                self.cell_break()
+            else:
+                self.ensure_paragraph_break()
             return
         if tag in {"ul", "ol"}:
             if self.list_stack:
                 self.list_stack.pop()
-            self.ensure_line_break()
+            if self.in_cell:
+                self.cell_break()
+            else:
+                self.ensure_line_break()
             return
         if tag == "li":
-            self.emit("\n")
+            if self.in_cell:
+                self.cell_break()
+            else:
+                self.emit("\n")
             return
         if tag == "pre":
             content = "".join(self.pre_parts).strip("\n")
-            self.emit("```\n" + content + "\n```\n\n")
+            if self.in_cell:
+                # A fence cannot live in a table cell; keep the lines as text.
+                self.cell_break()
+                self.current_cell_parts.append(content)
+                self.cell_break()
+            else:
+                fence = code_fence(content)
+                self.emit(f"{fence}\n{content}\n{fence}\n\n")
             self.in_pre = False
             self.pre_parts = []
             return
         if tag == "code" and self.in_inline_code:
-            rendered = f"`{''.join(self.inline_code_parts).strip()}`"
-            if self.table_depth and self.current_cell_parts is not None:
+            rendered = inline_code(''.join(self.inline_code_parts).strip())
+            if self.pending_href is not None:
+                # Code inside a link is the link's text, not a separate span.
+                self.anchor_text_parts.append(rendered)
+            elif self.in_cell:
                 self.current_cell_parts.append(rendered)
             else:
                 self.emit(rendered)
@@ -505,10 +560,10 @@ class MarkdownBuilder(HTMLParser):
                     rendered = f"{anchor_text} ({href})"
                 else:
                     rendered = anchor_text
-                if self.table_depth and self.current_cell_parts is not None:
+                if self.in_cell:
                     self.current_cell_parts.append(rendered)
                 else:
-                    self.emit(rendered)
+                    self.emit_text(rendered)
             self.pending_href = None
             self.anchor_text_parts = []
             return
@@ -547,12 +602,13 @@ class MarkdownBuilder(HTMLParser):
         if self.pending_href is not None:
             self.anchor_text_parts.append(data)
             return
-        if self.table_depth and self.current_cell_parts is not None:
-            self.current_cell_parts.append(data)
-            return
         text = re.sub(r"\s+", " ", data)
+        if self.in_cell:
+            # Source whitespace is layout, not content; tags supply cell breaks.
+            self.current_cell_parts.append(text)
+            return
         if text.strip():
-            self.emit(text)
+            self.emit_text(text)
 
     def markdown(self) -> str:
         title = " ".join(part.strip() for part in self.title_parts if part.strip())
@@ -570,8 +626,42 @@ class MarkdownBuilder(HTMLParser):
         return body
 
 
+LINE_START_MARKER_RE = re.compile(
+    r"^(?:(?P<prefix>#{1,6}(?=\s|$)|>|[-+*](?=\s)|`{3,}|~{3,}|[-=*_]{3,}\s*$)"
+    r"|(?P<number>\d{1,9})(?P<delimiter>[.)])(?=\s))"
+)
+
+
+def escape_line_start(text: str) -> str:
+    """Escape text that Markdown would otherwise read as a heading, list, quote, or rule."""
+    match = LINE_START_MARKER_RE.match(text)
+    if not match:
+        return text
+    if match.group("number"):
+        end = match.end("number")
+        return text[:end] + "\\" + text[end:]
+    return "\\" + text
+
+
+def code_fence(content: str) -> str:
+    """Return a backtick fence longer than any backtick run inside the content."""
+    longest = max((len(run) for run in re.findall(r"`+", content)), default=0)
+    return "`" * max(3, longest + 1)
+
+
+def inline_code(content: str) -> str:
+    """Wrap content in a backtick span that its own backticks cannot close."""
+    longest = max((len(run) for run in re.findall(r"`+", content)), default=0)
+    ticks = "`" * (longest + 1)
+    padding = " " if content.startswith("`") or content.endswith("`") else ""
+    return f"{ticks}{padding}{content}{padding}{ticks}"
+
+
 FENCE_PLACEHOLDER_RE = re.compile("\ue000fence:(\\d+)\ue001")
-FENCED_BLOCK_RE = re.compile(r"(?ms)^```[^\n]*\n.*?^```[ \t]*$")
+# Groups: the fence, its info string, and the body. Fences may be longer than
+# three backticks when the body itself contains a backtick run.
+FENCE_PARTS_PATTERN = r"^(`{3,})([^\n`]*)\n(.*?)\n\1[ \t]*$"
+FENCED_BLOCK_RE = re.compile(r"(?ms)^(`{3,})[^\n`]*\n.*?^\1[ \t]*$")
 
 
 def protect_fences(markdown: str) -> tuple[str, List[str]]:
@@ -824,15 +914,15 @@ def normalize_mermaid_class_diagram(lines: Sequence[str]) -> List[str]:
 
 
 def convert_diagram_fences(markdown: str) -> str:
-    pattern = re.compile(r"```([^\n]*)\n(.*?)\n```", re.DOTALL)
+    pattern = re.compile(FENCE_PARTS_PATTERN, re.DOTALL | re.MULTILINE)
 
     def replace(match: re.Match[str]) -> str:
-        fence_info = match.group(1).strip()
-        body = match.group(2)
+        fence = match.group(1)
+        body = match.group(3)
         stripped_body = body.lstrip()
         if any(stripped_body.startswith(starter) for starter in MERMAID_STARTERS):
             normalized_body = normalize_mermaid_block(body)
-            return f"```mermaid\n{normalized_body}\n```"
+            return f"{fence}mermaid\n{normalized_body}\n{fence}"
         return match.group(0)
 
     return pattern.sub(replace, markdown)
@@ -843,7 +933,7 @@ def count_tables(markdown: str) -> int:
 
 
 def count_mermaid_blocks(markdown: str) -> int:
-    return len(re.findall(r"(?m)^```mermaid$", markdown))
+    return len(re.findall(r"(?m)^`{3,}mermaid$", markdown))
 
 
 def collect_warnings(markdown: str) -> List[str]:
@@ -858,8 +948,9 @@ def collect_warnings(markdown: str) -> List[str]:
         warnings.append("mixed label/list formatting remains")
     if re.search(r"\n{4,}", markdown):
         warnings.append("large blank-line gaps remain")
-    for body in re.findall(r"```([^\n]*)\n(.*?)\n```", markdown, re.DOTALL):
-        fence_info, content = body
+    for _fence, fence_info, content in re.findall(
+        FENCE_PARTS_PATTERN, markdown, re.DOTALL | re.MULTILINE
+    ):
         if fence_info.strip():
             continue
         stripped_content = content.lstrip()
