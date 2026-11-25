@@ -3,7 +3,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from template_heading_layout import check_heading_layout
+from template_heading_layout import check_heading_layout, check_heading_order
 
 
 class HeadingLayoutTests(unittest.TestCase):
@@ -27,4 +27,28 @@ class HeadingLayoutTests(unittest.TestCase):
         self.assertEqual(
             self.check(["Item 1", "Overview", "Items", "Entries", "Overview"]),
             ("multiple_containers", "late_preamble"),
+        )
+
+
+class HeadingOrderTests(unittest.TestCase):
+    def test_reports_missing_order_and_early_tail_together(self):
+        self.assertEqual(
+            check_heading_order(
+                ["Notes", "Body", "Intro", "Notes", "Appendix"],
+                ("Intro", "Missing", "Body"),
+                optional_tail=("Appendix", "Notes"),
+            ),
+            (("Missing",), True, ("Notes",)),
+        )
+
+    def test_tail_check_requires_a_present_required_heading(self):
+        self.assertEqual(
+            check_heading_order(["Notes"], ("Intro",), optional_tail=("Notes",)),
+            (("Intro",), False, ()),
+        )
+
+    def test_first_occurrences_determine_order(self):
+        self.assertEqual(
+            check_heading_order(["Intro", "Body", "Intro", "Notes"], ("Intro", "Body")),
+            ((), False, ()),
         )
