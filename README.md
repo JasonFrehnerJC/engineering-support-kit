@@ -19,11 +19,17 @@ constraints, or current state.
 - adapters for Codex, Claude, Gemini, JetBrains, and shell;
 - portable local session monitoring, history, support reports, and split advice
   for Codex, Claude Code, Gemini CLI, and Junie;
+- offline document tools: a Confluence export to Markdown converter, a
+  Markdown to Confluence storage renderer (its one optional dependency,
+  `Markdown`, is isolated to that tool), and read-only template heading checks;
+- an optional Rider status-bar plugin that reads the session monitor's
+  sanitized loopback contract (see
+  [Decision 0002](docs/decisions/0002-optional-tools-outside-the-core.md));
 - fixture repositories and standard-library tests.
 
 Persistent agents, MCP servers, external-service integrations, local-model
-orchestration, IDE plugins, and automated project-document writes are outside
-v0.1.
+orchestration, other IDE plugins, and automated project-document writes are
+outside v0.1.
 
 ## Quick Start
 

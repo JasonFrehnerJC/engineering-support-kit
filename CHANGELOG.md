@@ -2,56 +2,6 @@
 
 ## 0.1.0-dev
 
-- Ownership `contains` rules match whole words (splitting paths, snake_case,
-  and CamelCase, with a simple plural), so `ui` no longer matches `build`.
-- Session controls (phase, decision, thresholds, dismissals) save to the
-  session the snapshot showed, under its id, even if a newer session appears
-  mid-request.
-- A Confluence directive indented inside a list item stays in that item; the
-  `mire` alias and `focusMode` behavior for new Miro embed cards are
-  documented.
-- The monitor caches complete session metadata and unchanged subagent progress
-  instead of re-reading every transcript each second, and parses transcripts
-  in bounded chunks.
-- Split `session_monitor.py` into `session_sources`, `session_analytics`, and
-  `session_reports`, re-exporting their public names; removed duplicated
-  report helpers.
-- `check_heading_order` flags tail headings that precede any required heading.
-- Stopped tracking IDE `.idea/` files.
-- Confluence export converter: escape body text that Markdown would read as a
-  heading, list, quote, rule, or fence; use a longer fence (and inline span)
-  when code contains backticks; keep lists, headings, paragraphs, and code
-  inside table cells as `<br>`-separated cell text instead of spilling them
-  before the table; and keep a link's URL when its text is inline code.
-- Contract validation reports malformed field types instead of crashing, and
-  every command except `project.validate` refuses an invalid contract.
-- The Claude sessions root now matches Claude Code's folder encoding, so
-  project paths containing `.`, `_`, or spaces resolve.
-- Moved project-specific bindings out of shipped code: the Rider plugin reads
-  start scripts and its state root from an optional
-  `.engineering-support-kit/session-monitor.json`, and searches the example
-  and fallback state roots; split-report helper suggestions come from the
-  category config's `split_helper_candidates` (JSON key renamed to
-  `helper_candidate_recommendations`). The hygiene scan now covers adapters,
-  tests, and docs, and reads private terms from an untracked local file.
-- Live event streams share one snapshot per second, unchanged state is no
-  longer rewritten, a failed snapshot no longer ends the stream, and POST
-  handler failures return JSON errors.
-- Confluence storage task tables are opt-in through `TaskTableSpec`, and
-  existing assignees follow the task key instead of the row position.
-- The storage validator accepts HTML named entities, raw `<br>`/`<hr>` are
-  self-closed, the export converter escapes pipes in table cells, and
-  Markdown-dependent renderer tests skip when Markdown is not installed.
-- Hardened the session monitor's loopback server: requests must carry a
-  loopback `Host`, POSTs must be same-origin `application/json` JSON objects,
-  and malformed bodies return 400 instead of dropping the connection.
-- Fixed a dashboard XSS where a crafted session id could run script via an
-  inline click handler.
-- Rejected skill names that could escape the kit or install folder (contract
-  validation, schema pattern, and an installer guard).
-- Kept fenced code untouched by later passes in both Confluence tools, kept
-  nested list indentation in exports, and stopped a Miro link from swallowing
-  the rest of its paragraph.
 - Defined the shared workflow and core/adapter boundary.
 - Added the project contract schema and shipped-capability registry.
 - Added deterministic project, route, owner, seam, and skill commands.
@@ -83,3 +33,61 @@
 - Added the opt-in `match_user_message_first` category setting, which
   classifies a turn from the user's request before considering the agent's
   final message, so long summaries no longer decide the category.
+- Hardened the session monitor's loopback server: requests must carry a
+  loopback `Host`, POSTs must be same-origin `application/json` JSON objects,
+  and malformed bodies return 400 instead of dropping the connection.
+- Fixed a dashboard XSS where a crafted session id could run script via an
+  inline click handler.
+- Rejected skill names that could escape the kit or install folder (contract
+  validation, schema pattern, and an installer guard).
+- Kept fenced code untouched by later passes in both Confluence tools, kept
+  nested list indentation in exports, and stopped a Miro link from swallowing
+  the rest of its paragraph.
+- Contract validation reports malformed field types instead of crashing, and
+  every command except `project.validate` refuses an invalid contract.
+- The Claude sessions root now matches Claude Code's folder encoding, so
+  project paths containing `.`, `_`, or spaces resolve.
+- Moved project-specific bindings out of shipped code: the Rider plugin reads
+  start scripts and its state root from an optional
+  `.engineering-support-kit/session-monitor.json`, and searches the example
+  and fallback state roots; split-report helper suggestions come from the
+  category config's `split_helper_candidates` (JSON key renamed to
+  `helper_candidate_recommendations`). The hygiene scan now covers adapters,
+  tests, and docs, and reads private terms from an untracked local file.
+- Live event streams share one snapshot per second, unchanged state is no
+  longer rewritten, a failed snapshot no longer ends the stream, and POST
+  handler failures return JSON errors.
+- Confluence storage task tables are opt-in through `TaskTableSpec`, and
+  existing assignees follow the task key instead of the row position.
+- The storage validator accepts HTML named entities, raw `<br>`/`<hr>` are
+  self-closed, the export converter escapes pipes in table cells, and
+  Markdown-dependent renderer tests skip when Markdown is not installed.
+- Confluence export converter: escape body text that Markdown would read as a
+  heading, list, quote, rule, or fence; use a longer fence (and inline span)
+  when code contains backticks; keep lists, headings, paragraphs, and code
+  inside table cells as `<br>`-separated cell text instead of spilling them
+  before the table; and keep a link's URL when its text is inline code.
+- Ownership `contains` rules match whole words (splitting paths, snake_case,
+  and CamelCase, with a simple plural), so `ui` no longer matches `build`.
+- Session controls (phase, decision, thresholds, dismissals) save to the
+  session the snapshot showed, under its id, even if a newer session appears
+  mid-request.
+- A Confluence directive indented inside a list item stays in that item; the
+  `mire` alias and `focusMode` behavior for new Miro embed cards are
+  documented.
+- The monitor caches complete session metadata and unchanged subagent progress
+  instead of re-reading every transcript each second, and parses transcripts
+  in bounded chunks.
+- Split `session_monitor.py` into `session_sources`, `session_analytics`, and
+  `session_reports`, re-exporting their public names; removed duplicated
+  report helpers.
+- `check_heading_order` flags tail headings that precede any required heading.
+- Stopped tracking IDE `.idea/` files.
+- Documentation review: fixed the session setup steps (copy the category rules
+  too), stated that the local state root holds raw tool-call arguments,
+  documented the local server rules for host dashboards, `check_heading_order`,
+  and skill install destinations and name rules; added Decision 0002 for the
+  optional renderer dependency and the Rider plugin; completed the capability
+  registry; removed a stray client-specific `run-workflow` skill.
+- The Rider plugin resolves a relative `state_root` against its settings
+  file's folder, matching the monitor.

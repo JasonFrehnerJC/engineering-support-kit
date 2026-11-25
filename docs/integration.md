@@ -63,7 +63,8 @@ The file-writing form creates a sibling `.md` and, for embedded images, an
 `.assets` directory. Use `--output` to choose the destination, `--stdout` to
 print Markdown, or `--force` to replace the destination. Use `--profile tdd`
 to generate a contents section or `--profile system-doc` to omit the
-conversion note. Remote image links are preserved as text.
+conversion note. Remote images stay as Markdown image links and are not
+downloaded.
 
 A host adapter can pass an ordered sequence of header tuples to
 `main(argv, table_headers=...)` to resolve ambiguous tables. The optional
@@ -115,15 +116,21 @@ Without a spec, no table is treated as a task table and a
 carried over by matching the key cell (for example the task number), so
 inserting or reordering rows keeps each assignee with its task.
 
-## Read-Only Template Heading Layout
+## Read-Only Template Heading Checks
 
-With the kit's `scripts` directory on the Python import path, call
-`template_heading_layout.check_heading_layout` with ordered heading text,
-allowed container headings, patterns for direct headings, and optional
-preamble headings. It returns stable issue codes for missing content,
-multiple containers, or a preamble that follows content. The caller reads
-the document, selects the rule, and formats the result. The check uses the
-standard library and performs no file writes.
+With the kit's `scripts` directory on the Python import path, the
+`template_heading_layout` module offers two checks. Both take ordered heading
+text, use the standard library, and perform no file writes. The caller reads
+the document, selects the rule, and formats the result.
+
+- `check_heading_layout(headings, ...)` takes allowed container headings,
+  patterns for direct headings, and optional preamble headings. It returns
+  stable issue codes for missing content, multiple containers, or a preamble
+  that follows content.
+- `check_heading_order(headings, required, optional_tail=())` returns three
+  values: the required headings that are missing, whether the present required
+  headings are out of order (by first occurrence), and the optional tail
+  headings that appear before any present required heading.
 
 ## Client Adapters
 
@@ -157,6 +164,24 @@ python3 tools/engineering-support-kit/scripts/support-kit \
 Installation copies the approved canonical skill and writes provenance
 containing the kit version and content hash. It does not remove unrelated
 skills.
+
+Only skills listed under an enabled adapter's `skills` are checked or
+installed. Skill names are relative names inside the kit's `skills/` folder
+(letters, digits, `.`, `_`, `-`, and `/` between segments); validation rejects
+anything that could leave that folder or the install destination. Every
+command except `project.validate` refuses to run on a contract that fails
+validation.
+
+Skills install to `--target` when given, else to the adapter's `install_path`
+in the project contract, else to the client default:
+
+| Client | Default install folder |
+| --- | --- |
+| `codex` | `~/.codex/skills` |
+| `claude` | `~/.claude/skills` |
+| `gemini` | `~/.gemini/skills` |
+| `jetbrains` | `~/.jetbrains/engineering-support-kit/skills` |
+| `shell` | `~/.local/share/engineering-support-kit/skills` |
 
 ## Pin and Update
 
@@ -193,19 +218,34 @@ consumer smoke tests again after selecting the pin.
 
 ## Session Support
 
-Copy and edit the example configuration, then select an adapter explicitly when
-the project default is not sufficient:
+Copy and edit the example configuration and its category rules, then select an
+adapter explicitly when the project default is not sufficient:
 
 ```bash
 cp tools/engineering-support-kit/session_support/project.example.json \
   .engineering-support-kit/session-monitor.json
+cp tools/engineering-support-kit/session_support/categories.example.json \
+  .engineering-support-kit/categories.json
+```
+
+Set `"category_config": "categories.json"` in the copied file; relative paths
+resolve against the config file's folder. Omit `category_config` instead to use
+the kit's own example rules. Then start the monitor:
+
+```bash
 python3 tools/engineering-support-kit/session_support/session-support \
   --project-config .engineering-support-kit/session-monitor.json \
   --agent codex monitor start
 ```
 
-The same entry point supports `history`, `report`, and `split`. Keep the state
-root local and ignored. Do not commit generated reports or session JSONL files.
+The same entry point supports `history`, `report`, and `split`. The optional
+Rider plugin reads `state_root` and its own `monitor_scripts` key from this same
+file; see `adapters/jetbrains/session-monitor-rider-plugin/README.md`.
+
+Treat the state root as sensitive: parser state saved there includes each
+turn's raw tool-call arguments, which can contain commands, paths, and secrets.
+Keep it local, outside the repository, and out of backups you share. Do not
+commit generated reports or session JSONL files.
 
 Supported `--agent` values are `codex`, `claude`, `gemini`, and `junie`.
 Gemini project discovery uses `.project_root` markers under `~/.gemini/tmp`;

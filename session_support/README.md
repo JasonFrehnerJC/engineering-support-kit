@@ -64,7 +64,9 @@ as prompts and responses.
 Copy `project.example.json` into the consuming repository, then configure its
 agent roots, category rules, helper prefixes, warning thresholds, local state
 root, labels, and continuation defaults. Paths may use `${HOME}` and paths
-relative to the project-config file.
+relative to the project-config file. `category_config` is one of those relative
+paths, so copy `categories.example.json` alongside the config (or point
+`category_config` at your own rules); omit it to use the kit's example rules.
 
 Warning severity uses semantic owner, deliverable/task, and branch/worktree
 evidence. Turn count, context use, and helper coverage remain informational;
@@ -101,8 +103,31 @@ without exposing absolute paths.
 - unavailable telemetry: `null` plus a `false` source capability
 - local server: loopback-only HTTP and server-sent events
 
-The contracts exclude prompts, responses, commands, environment values, and
-session paths. History is a sanitized metric summary, not a transcript export.
+The live snapshot, history, and default report contracts exclude prompts,
+responses, commands, environment values, and session paths. History is a
+sanitized metric summary, not a transcript export. Content appears only through
+the explicit opt-ins above (`--include-content`, the dashboard checkbox, and
+the `/api/content` endpoint behind it).
+
+The local state root is not sanitized: saved parser state includes each turn's
+raw tool-call arguments, which can contain commands, paths, and secrets. Keep
+it local and private. It is disposable, so delete it rather than share it.
+
+### Local Server Rules
+
+The server binds to `127.0.0.1` and rejects requests a browser could forge from
+another site:
+
+- every request must carry a loopback `Host` (`127.0.0.1`, `localhost`, or
+  `[::1]` with the server's port), which blocks DNS rebinding;
+- a POST must send `Content-Type: application/json` with a JSON object body of
+  at most 1 MB, and any `Origin` header must be the server's own origin;
+- failures return a JSON `{"error": ...}` body with a 4xx or 5xx status.
+
+A host dashboard supplied through `SESSION_MONITOR_DASHBOARD` is served from the
+same origin, so it meets these rules by posting JSON with `fetch`. Session ids
+and labels come from transcript files: render them with escaping or
+`textContent`, and never interpolate them into inline event-handler source.
 
 ## Module Layout
 
@@ -131,7 +156,8 @@ python3 -m unittest discover -s session_support/tests -p 'test_*.py'
 ```
 
 Rollback by restoring the prior pinned revision or prior provenance-recorded
-copy. Local state is disposable and may be removed independently.
+copy. Local state is disposable and may be removed independently; see the
+sensitivity note under Contracts.
 
 Host launchers can pass their own project config and set
 `SESSION_MONITOR_DASHBOARD` to a local HTML file. The monitor keeps its

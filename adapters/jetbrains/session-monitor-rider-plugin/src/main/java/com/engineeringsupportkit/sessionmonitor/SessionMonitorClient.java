@@ -35,7 +35,7 @@ final class SessionMonitorClient {
         .build();
 
     SessionMonitorClient(Project project) {
-        this(project, configuredStateRoots(projectConfig(project)));
+        this(project, configuredStateRoots(projectConfig(project), projectConfigDirectory(project)));
     }
 
     SessionMonitorClient(Project project, Path stateRoot) {
@@ -203,7 +203,7 @@ final class SessionMonitorClient {
      * SESSION_MONITOR_STATE_ROOT override, the project's configured state_root,
      * then the example config's root and the monitor's built-in fallback.
      */
-    static List<Path> configuredStateRoots(JsonObject projectConfig) {
+    static List<Path> configuredStateRoots(JsonObject projectConfig, Path configDirectory) {
         String override = System.getenv("SESSION_MONITOR_STATE_ROOT");
         if (override != null && !override.isBlank()) {
             return List.of(expandHome(override));
@@ -214,11 +214,23 @@ final class SessionMonitorClient {
             ? projectConfig.get("state_root").getAsString()
             : "";
         if (!configured.isBlank()) {
-            roots.add(expandHome(configured));
+            Path root = expandHome(configured);
+            // Match the monitor: a relative state_root resolves against the
+            // folder of the settings file that names it.
+            if (!root.isAbsolute() && configDirectory != null) {
+                root = configDirectory.resolve(root).normalize();
+            }
+            roots.add(root);
         }
         roots.add(Path.of(home, ".engineering-session-monitor"));
         roots.add(Path.of(home, ".codex", "session-monitor"));
         return roots.stream().distinct().toList();
+    }
+
+    /** The folder holding the project settings file, or null without a project. */
+    static Path projectConfigDirectory(Project project) {
+        String basePath = project == null ? null : project.getBasePath();
+        return basePath == null ? null : Path.of(basePath).resolve(PROJECT_CONFIG).getParent();
     }
 
     /** Reads the optional project settings file, or returns an empty object. */
