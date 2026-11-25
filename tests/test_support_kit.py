@@ -192,6 +192,25 @@ class SupportKitTests(unittest.TestCase):
                     self.assertEqual(payload(result)["status"], "error")
                     self.assertTrue(payload(result)["result"]["errors"])
 
+    def test_contains_rules_match_whole_words(self) -> None:
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from support_kit.routing import contains_term, words
+
+        cases = {
+            ("src/ui/panel.py", "ui"): True,
+            ("src/build/panel.py", "ui"): False,
+            ("Find WidgetService ownership", "widget"): True,
+            ("src/widgets/a.py", "widget"): True,
+            ("src/widget_service.py", "widget service"): True,
+            ("src/service_widget.py", "widget service"): False,
+        }
+        for (value, term), expected in cases.items():
+            with self.subTest(value=value, term=term):
+                self.assertEqual(contains_term(words(value), term), expected)
+
+        result = run_cli("owner.lookup", "--value", "src/build/rebuild.py")
+        self.assertEqual(payload(result)["result"]["matches"], [])
+
     def test_removal_property_fixture_keeps_project_truth(self) -> None:
         required = [
             FIXTURE / "AGENTS.md",

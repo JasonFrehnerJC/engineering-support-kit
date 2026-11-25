@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -7,8 +8,37 @@ from .model import ProjectContract
 from .validation import is_excluded, source_paths, tokenize
 
 
+_WORD_RE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+
+
+def words(value: str) -> list[str]:
+    """Split text, paths, snake_case, and CamelCase into lowercase words."""
+    return [word.lower() for word in _WORD_RE.findall(value)]
+
+
+def _word_matches(term: str, word: str) -> bool:
+    return word in (term, f"{term}s", f"{term}es")
+
+
+def contains_term(value_words: list[str], term: str) -> bool:
+    """Return whether the term's words appear as a run of whole words.
+
+    "widget" matches "widget_service.py", "WidgetService", and "widgets/", but
+    "ui" does not match "build". A simple plural suffix is accepted.
+    """
+    term_words = words(term)
+    if not term_words:
+        return False
+    width = len(term_words)
+    return any(
+        all(_word_matches(term_word, value_words[start + offset]) for offset, term_word in enumerate(term_words))
+        for start in range(len(value_words) - width + 1)
+    )
+
+
 def owner_matches(contract: ProjectContract, value: str) -> list[dict[str, Any]]:
     normalized = value.replace("\\", "/").strip("/").lower()
+    value_words = words(value)
     matches: list[dict[str, Any]] = []
     for rule in contract.ownership_rules:
         reasons: list[str] = []
@@ -17,7 +47,7 @@ def owner_matches(contract: ProjectContract, value: str) -> list[dict[str, Any]]
             if normalized == candidate or normalized.startswith(f"{candidate}/"):
                 reasons.append(f"path prefix: {prefix}")
         for token in rule["contains"]:
-            if token.lower() in normalized:
+            if contains_term(value_words, token):
                 reasons.append(f"contains: {token}")
         if reasons:
             matches.append(

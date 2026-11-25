@@ -104,6 +104,19 @@ without exposing absolute paths.
 The contracts exclude prompts, responses, commands, environment values, and
 session paths. History is a sanitized metric summary, not a transcript export.
 
+## Module Layout
+
+- `session_monitor.py`: the entry point, monitor state and controls, the
+  loopback HTTP server, and the CLI. It re-exports the public names below, so
+  existing `import session_monitor` consumers keep working.
+- `session_sources.py`: transcript readers for each agent and the incremental
+  parser.
+- `session_analytics.py`: phases, token use, warnings, thresholds, and
+  decisions.
+- `session_reports.py`: number, table, and status formatting for reports.
+- `session_workflow_support.py`: shared classification plus the portable
+  split-report API (`parse_rollout`, `SessionSummary`, `render_split_report`).
+
 ## Install And Update
 
 Pin an exact support-kit revision or copy this directory with

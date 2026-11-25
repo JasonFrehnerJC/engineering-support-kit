@@ -11,7 +11,10 @@ def check_heading_order(
     *,
     optional_tail: Sequence[str] = (),
 ) -> tuple[tuple[str, ...], bool, tuple[str, ...]]:
-    """Return missing required headings, an order violation, and early tail headings."""
+    """Return missing required headings, an order violation, and early tail headings.
+
+    A tail heading is early when it appears before any present required heading.
+    """
     positions: dict[str, int] = {}
     for index, heading in enumerate(headings):
         positions.setdefault(heading, index)
@@ -23,7 +26,9 @@ def check_heading_order(
     )
     early_tail = ()
     if required_positions:
-        last_required = required_positions[-1]
+        # Tail headings belong after every required heading, wherever the
+        # required headings ended up (they may be out of order).
+        last_required = max(required_positions)
         early_tail = tuple(
             heading for heading in optional_tail
             if heading in positions and positions[heading] < last_required

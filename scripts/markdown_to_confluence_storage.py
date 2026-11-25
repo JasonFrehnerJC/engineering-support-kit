@@ -16,6 +16,13 @@ MIRO_LINK_RE = re.compile(
     r'<p><a href="(https://miro\.com/app/board/([^/?"]+)[^"]*)">((?:(?!</a>).)*)</a>\.?\s*</p>',
     flags=re.DOTALL,
 )
+LIST_CONTEXT_RE = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
+
+# Directive names are case-insensitive. "mire" is an accepted alias for "miro"
+# (a common typo that consumers rely on). For Miro, focusMode only affects an
+# existing Miro macro preserved from existing_storage; new boards render as
+# Confluence embed cards, which take no embed mode, so focusMode is validated
+# there but not added to the URL.
 DIRECTIVE_RE = re.compile(
     r"^\s*<!--\s*confluence:(TOC|miro|mire|table)\s*:\s*(.*?)\s*-->\s*$",
     flags=re.IGNORECASE,
@@ -503,7 +510,13 @@ def _replace_confluence_directives(
                 if name == "toc"
                 else _miro_directive(attributes, existing_storage)
             )
-        output.append(placeholder + "\n")
+        # Keep the directive's indentation when it continues a list item, so it
+        # stays in that item instead of ending the list. Elsewhere, indentation
+        # would turn the placeholder into an indented code block.
+        previous = next((value for value in reversed(output) if value.strip()), "")
+        in_list = bool(LIST_CONTEXT_RE.match(previous)) or previous[:1] in {" ", "\t"}
+        indent = line[: len(line) - len(line.lstrip())] if in_list else ""
+        output.append(indent + placeholder + "\n")
 
     return "".join(output), replacements, table_directives
 
@@ -766,6 +779,8 @@ def render_storage(
     body = _convert_contents_to_toc_macro(body)
     for placeholder, replacement in directive_replacements.items():
         body = body.replace(f"<p>{placeholder}</p>", replacement)
+        # In a tight list item the placeholder is bare text after the item text.
+        body = re.sub(rf"\s*\b{placeholder}\b", replacement, body)
     body = _apply_inline_comments(body, inline_comments, existing_storage)
     if promote_headings:
         body = re.sub(

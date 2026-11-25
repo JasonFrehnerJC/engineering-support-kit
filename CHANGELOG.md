@@ -2,6 +2,22 @@
 
 ## 0.1.0-dev
 
+- Ownership `contains` rules match whole words (splitting paths, snake_case,
+  and CamelCase, with a simple plural), so `ui` no longer matches `build`.
+- Session controls (phase, decision, thresholds, dismissals) save to the
+  session the snapshot showed, under its id, even if a newer session appears
+  mid-request.
+- A Confluence directive indented inside a list item stays in that item; the
+  `mire` alias and `focusMode` behavior for new Miro embed cards are
+  documented.
+- The monitor caches complete session metadata and unchanged subagent progress
+  instead of re-reading every transcript each second, and parses transcripts
+  in bounded chunks.
+- Split `session_monitor.py` into `session_sources`, `session_analytics`, and
+  `session_reports`, re-exporting their public names; removed duplicated
+  report helpers.
+- `check_heading_order` flags tail headings that precede any required heading.
+- Stopped tracking IDE `.idea/` files.
 - Confluence export converter: escape body text that Markdown would read as a
   heading, list, quote, rule, or fence; use a longer fence (and inline span)
   when code contains backticks; keep lists, headings, paragraphs, and code
