@@ -11,6 +11,7 @@ from markdown_to_confluence_storage import (
     ConversionError,
     TaskTableSpec,
     render_storage,
+    strip_omit_regions,
     validate_storage,
 )
 
@@ -62,6 +63,30 @@ class StorageRendererTests(unittest.TestCase):
         )
         self.assertNotIn('ac:name="expand"', result)
         self.assertNotIn('ac:name="note"', result)
+
+    def test_miro_helper_binding_renders_board_without_mermaid_source(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import miro_mermaid_helper as helper
+
+        source = "## Flow\n\n```mermaid\nflowchart LR\n    A --> B\n```\n"
+        selection = helper.select_mermaid_block(source, heading="Flow")
+        bound = helper.bind_markdown(
+            source, selection, "https://miro.com/app/board/uXjExample=/?focusWidget=42"
+        )
+        result = render_storage(bound, strip_leading_h1=False)
+        self.assertIn('href="https://miro.com/app/board/uXjExample=/?focusWidget=42"', result)
+        self.assertIn('data-card-appearance="embed"', result)
+        self.assertNotIn("flowchart", result)
+        self.assertNotIn("confluence:omit", result)
+
+    def test_render_drops_omit_regions(self) -> None:
+        result = render_storage(
+            "Intro.\n\n<!-- confluence:omit:start -->\nprivate\n<!-- confluence:omit:end -->\n",
+            strip_leading_h1=False,
+        )
+        self.assertIn("<p>Intro.</p>", result)
+        self.assertNotIn("private", result)
+        self.assertNotIn("confluence:omit", result)
 
     def test_raw_br_from_converted_tables_is_self_closed(self) -> None:
         result = render_storage("| A | B |\n| --- | --- |\n| x<br>y | z |\n")
@@ -174,6 +199,30 @@ class StorageValidationTests(unittest.TestCase):
         validate_storage("<p>a&nbsp;b &copy; &amp;</p>")
         with self.assertRaisesRegex(ConversionError, "not valid XML"):
             validate_storage("<p>&bogus;</p>")
+
+    def test_omit_regions_are_removed_and_counted(self) -> None:
+        source = (
+            "keep\n"
+            '<!-- confluence:omit:start reason="Editable Mermaid source" -->\n'
+            "```mermaid\nflowchart LR\n```\n"
+            "<!-- confluence:omit:end -->\n"
+            "```text\n<!-- confluence:omit:start -->\n```\n"
+        )
+        result = strip_omit_regions(source)
+        self.assertEqual((result.regions, result.reasons), (1, ("Editable Mermaid source",)))
+        self.assertNotIn("flowchart", result.markdown)
+        # A marker inside fenced code is content, not a region.
+        self.assertIn("```text\n<!-- confluence:omit:start -->\n```", result.markdown)
+
+    def test_malformed_omit_markers_are_rejected(self) -> None:
+        cases = {
+            "<!-- confluence:omit:end -->\n": "Unmatched",
+            "<!-- confluence:omit:start -->\nx\n": "Unclosed",
+            "<!-- confluence:omit:start -->\n<!-- confluence:omit:start -->\n": "Nested",
+        }
+        for source, message in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ConversionError, message):
+                strip_omit_regions(source)
 
     def test_task_table_spec_rejects_bad_indexes(self) -> None:
         with self.assertRaisesRegex(ConversionError, "assignee_column"):

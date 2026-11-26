@@ -50,8 +50,9 @@ python3 tools/engineering-support-kit/scripts/support-kit \
 
 ## Offline Document Tools
 
-Each tool is one self-contained file that works without the project contract,
-network access, or credentials. Use them from the mounted kit, or copy a single
+Each tool works without the project contract, and none holds credentials.
+Each is one self-contained file except the downloader, which uses the
+converter beside it. Use them from the mounted kit, or copy a single
 file and record the kit commit it came from.
 
 | Tool | File | Needs | Guide |
@@ -59,10 +60,17 @@ file and record the kit commit it came from.
 | Confluence export → Markdown | `scripts/convert_confluence_export.py` | Standard library | [Guide](tools/confluence-export-converter.md) |
 | Markdown → Confluence storage | `scripts/markdown_to_confluence_storage.py` | `Markdown==3.8.2` | [Guide](tools/confluence-storage-renderer.md) |
 | Template heading checks | `scripts/template_heading_layout.py` | Standard library | [Guide](tools/template-heading-checks.md) |
+| Confluence page tree → Markdown | `scripts/download_confluence_children.py` (+ the converter) | Atlassian CLI `acli`, signed in | [Guide](tools/confluence-page-tree-downloader.md) |
+| Markdown rollup | `scripts/markdown_rollup.py` | Standard library | [Guide](tools/markdown-rollup.md) |
+| Mermaid ↔ Miro binding | `scripts/miro_mermaid_helper.py` | Standard library; an agent with Miro's connector | [Guide](tools/miro-mermaid-helper.md) |
+| Mermaid diagram export | `scripts/diagram_export.py` | `mmdc` for rendering | [Guide](tools/diagram-export.md) |
 
 Keep project-specific values in the host that calls them: the converter's
 table signatures and text-only link rules, the renderer's `TaskTableSpec`,
-publishing and page IDs, and the heading rules for each document type. When
+publishing and page IDs, the heading rules for each document type, rollup
+configs and presets, diagram manifests, and root-relative path prefixes. The
+downloader and Miro helper reach Confluence and Miro only through the user's
+own `acli` sign-in or an agent's connector; the kit holds no credentials. When
 adopting a tool, select a known kit revision and keep the host's previous route
 until output parity and rollback have been verified.
 
