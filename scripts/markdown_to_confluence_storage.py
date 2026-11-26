@@ -10,6 +10,10 @@ from html.entities import name2codepoint
 from xml.etree import ElementTree
 
 FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+OMIT_START_RE = re.compile(
+    r'^\s*<!--\s*confluence:omit:start(?:\s+reason="([^"]*)")?\s*-->\s*$'
+)
+OMIT_END_RE = re.compile(r"^\s*<!--\s*confluence:omit:end\s*-->\s*$")
 MIRO_LINK_RE = re.compile(
     # The link text may not cross its own </a>, so only a paragraph holding the
     # board link alone (plus an optional trailing period) becomes an embed.
@@ -79,6 +83,70 @@ class TaskTableSpec:
 
     def matches(self, headers: list[str]) -> bool:
         return tuple(headers[: len(self.headers)]) == self.headers
+
+
+@dataclass(frozen=True)
+class OmitResult:
+    """Markdown with omit regions removed, plus how many and why."""
+
+    markdown: str
+    regions: int
+    reasons: tuple[str, ...]
+
+
+def strip_omit_regions(source: str) -> OmitResult:
+    """Remove `confluence:omit:start` ... `confluence:omit:end` regions.
+
+    Regions hold repository-only content, such as the editable Mermaid source
+    behind a Miro board, that must not be published. Markers inside fenced code
+    are ignored. Nested, unmatched, or unclosed markers raise ConversionError.
+    """
+    output: list[str] = []
+    reasons: list[str] = []
+    active_reason: str | None = None
+    active_line: int | None = None
+    fence_marker: str | None = None
+
+    for line_number, line in enumerate(source.splitlines(keepends=True), start=1):
+        fence_match = FENCE_RE.match(line)
+        if active_reason is None and fence_match:
+            marker = fence_match.group(1)
+            if fence_marker is None:
+                fence_marker = marker
+            elif marker[0] == fence_marker[0] and len(marker) >= len(fence_marker):
+                fence_marker = None
+            output.append(line)
+            continue
+        if fence_marker is not None:
+            output.append(line)
+            continue
+
+        start_match = OMIT_START_RE.match(line)
+        if start_match:
+            if active_reason is not None:
+                raise ConversionError(
+                    f"Nested confluence omit marker at line {line_number}; "
+                    f"region started at line {active_line}."
+                )
+            active_reason = start_match.group(1) or "unspecified"
+            active_line = line_number
+            continue
+        if OMIT_END_RE.match(line):
+            if active_reason is None:
+                raise ConversionError(f"Unmatched confluence omit end marker at line {line_number}.")
+            reasons.append(active_reason)
+            active_reason = None
+            active_line = None
+            continue
+        if active_reason is None:
+            output.append(line)
+
+    if active_reason is not None:
+        raise ConversionError(
+            f"Unclosed confluence omit region started at line {active_line} "
+            f'(reason: "{active_reason}").'
+        )
+    return OmitResult("".join(output), len(reasons), tuple(reasons))
 
 
 @dataclass(frozen=True)
@@ -728,6 +796,7 @@ def render_storage(
     """
     if CODE_PLACEHOLDER_OPEN in filtered or CODE_PLACEHOLDER_CLOSE in filtered:
         raise ConversionError("Source contains reserved private-use characters U+E000/U+E001.")
+    filtered = strip_omit_regions(filtered).markdown
     filtered, inline_comments = _strip_inline_comment_directives(filtered)
     filtered, directive_replacements, table_directives = _replace_confluence_directives(
         filtered, existing_storage

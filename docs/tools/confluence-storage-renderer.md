@@ -116,6 +116,23 @@ Place the directive directly above a Markdown table:
 | `columns` | Comma-separated column widths in percent; must total 100 and match the column count. |
 | `preserveAssignees` | `true` (default) or `false`; `kind=tasks` only. |
 
+### Omit region
+
+Keep repository-only content out of the published page:
+
+```markdown
+<!-- confluence:omit:start reason="Editable Mermaid source for Miro diagram" -->
+…content kept in the repository only…
+<!-- confluence:omit:end -->
+```
+
+Everything between the markers is removed before rendering. `reason` is
+optional. Markers inside fenced code are left alone; nested, unmatched, or
+unclosed markers raise `ConversionError`. `strip_omit_regions(markdown)`
+returns the stripped Markdown with the number of regions and their reasons, for
+hosts that report them. The [Miro Mermaid helper](miro-mermaid-helper.md)
+writes these regions around the source of each bound diagram.
+
 ### Inline comment
 
 Re-anchor a Confluence inline comment to text in the new body:

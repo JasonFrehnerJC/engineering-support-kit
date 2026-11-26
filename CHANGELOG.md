@@ -93,3 +93,8 @@
   file's folder, matching the monitor.
 - Added standalone guides for the Confluence export converter, the Confluence
   storage renderer, and the template heading checks under `docs/tools/`.
+- Added the remaining document tools: a Confluence page-tree downloader (via
+  the Atlassian CLI), a Markdown rollup builder, a Mermaid ↔ Miro binding
+  helper, and a Mermaid diagram exporter (via `mmdc`), each with tests and a
+  guide. The storage renderer now drops `confluence:omit` regions, and
+  Decision 0002 covers tools that call user-installed commands.

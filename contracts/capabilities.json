@@ -96,6 +96,30 @@
       "kind": "client-adapter",
       "implementation": "adapters/jetbrains/session-monitor-rider-plugin/src/main/java/com/engineeringsupportkit/sessionmonitor/SessionMonitorClient.java",
       "human_judgment": "Whether to install the plugin and record split or continue decisions."
+    },
+    {
+      "id": "confluence.download",
+      "kind": "external-cli",
+      "implementation": "scripts/download_confluence_children.py",
+      "human_judgment": "Which page tree to download and whether the Markdown should enter the repository."
+    },
+    {
+      "id": "markdown.rollup",
+      "kind": "deterministic",
+      "implementation": "scripts/markdown_rollup.py",
+      "human_judgment": "Which sections belong in the rollup and where it is shared."
+    },
+    {
+      "id": "miro.mermaid",
+      "kind": "deterministic",
+      "implementation": "scripts/miro_mermaid_helper.py",
+      "human_judgment": "Which board receives a diagram and when a binding is recorded."
+    },
+    {
+      "id": "diagrams.export",
+      "kind": "external-cli",
+      "implementation": "scripts/diagram_export.py",
+      "human_judgment": "Which diagrams to export and whether changed images are committed."
     }
   ]
 }
