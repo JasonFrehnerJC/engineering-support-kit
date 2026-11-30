@@ -92,6 +92,22 @@ class StorageRendererTests(unittest.TestCase):
         result = render_storage("| A | B |\n| --- | --- |\n| x<br>y | z |\n")
         self.assertIn("<td>x<br />y</td>", result)
 
+    def test_tag_like_prose_is_escaped_but_real_html_and_code_are_kept(self) -> None:
+        source = (
+            "Use List<Node> and <placeholder> and <color=#FF0000FF> here.\n\n"
+            "| Type |\n| --- |\n| AbstractInstaller<IManager> |\n\n"
+            "Inline `List<Widget>` and <b>bold</b> stay.\n\n"
+            "```\nvar x = new List<Widget>();\n```\n"
+        )
+        result = render_storage(source)
+        self.assertIn("List&lt;Node>", result)
+        self.assertIn("&lt;placeholder>", result)
+        self.assertIn("&lt;color=#FF0000FF>", result)
+        self.assertIn("<td>AbstractInstaller&lt;IManager></td>", result)
+        self.assertIn("<code>List&lt;Widget&gt;</code>", result)
+        self.assertIn("<b>bold</b>", result)
+        self.assertIn("new List<Widget>();", result)
+
     def test_task_tables_are_opt_in(self) -> None:
         source = "| Number | Description | Assignee | Status |\n| --- | --- | --- | --- |\n| 1 | Do it | | Open |\n"
         self.assertNotIn("data-table-width", render_storage(source))

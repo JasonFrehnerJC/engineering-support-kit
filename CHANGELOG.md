@@ -2,6 +2,9 @@
 
 ## 0.1.0-dev
 
+- The Confluence storage renderer escapes tag-like prose that names no HTML
+  element (`List<Node>`, `<placeholder>`) instead of failing XML validation;
+  real HTML, code spans, and code blocks are untouched.
 - Defined the shared workflow and core/adapter boundary.
 - Added the project contract schema and shipped-capability registry.
 - Added deterministic project, route, owner, seam, and skill commands.
