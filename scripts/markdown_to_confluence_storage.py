@@ -49,6 +49,34 @@ CODE_PLACEHOLDER_OPEN = "\ue000code:"
 CODE_PLACEHOLDER_CLOSE = "\ue001"
 
 
+# HTML elements that may legitimately appear as raw tags in Markdown source.
+# Any other tag-like text (`List<Node>`, `<placeholder>`) is prose, not markup.
+KNOWN_HTML_ELEMENTS = frozenset(
+    "a abbr address article aside b bdi bdo blockquote br caption cite code col colgroup dd del details "
+    "dfn div dl dt em fieldset figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i iframe img ins kbd "
+    "li main mark nav ol p pre q rp rt ruby s samp section small span strong sub summary sup table tbody "
+    "td tfoot th thead time tr u ul var wbr".split()
+)
+TAG_LIKE_RE = re.compile(r"<(/?)([A-Za-z][\w:.-]*)(?=[\s/>=])")
+
+
+def _escape_unknown_tags(body: str) -> str:
+    """Escape ``<`` in tag-like text that names no HTML or Confluence element.
+
+    Markdown passes such text through as raw HTML, where it is never closed and
+    makes the storage XML invalid. Runs on rendered HTML, so code spans (already
+    entity-escaped) and parked code blocks are never touched.
+    """
+
+    def escape(match: re.Match[str]) -> str:
+        name = match.group(2)
+        if name.lower() in KNOWN_HTML_ELEMENTS or name.lower().startswith(("ac:", "ri:")):
+            return match.group(0)
+        return "&lt;" + match.group(0)[1:]
+
+    return TAG_LIKE_RE.sub(escape, body)
+
+
 class ConversionError(RuntimeError):
     pass
 
@@ -824,6 +852,7 @@ def render_storage(
         body,
         flags=re.DOTALL,
     )
+    body = _escape_unknown_tags(body)
     body = re.sub(
         r"<details>\s*<summary>(.*?)</summary>\s*(.*?)\s*</details>",
         _expand_macro,

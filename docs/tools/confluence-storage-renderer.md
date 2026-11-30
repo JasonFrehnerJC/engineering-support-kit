@@ -64,6 +64,7 @@ Some constructs become Confluence macros:
 | A `## Contents` heading followed by a list of `#anchor` links | `toc` macro (replaces the hand-written list). |
 | A paragraph that holds only a Miro board link | Embedded Miro board (Confluence embed card). |
 | Raw `<br>` or `<hr>` | Self-closed `<br />` / `<hr />`. |
+| Tag-like prose such as `List<Node>` or `<placeholder>` outside code | Escaped to `&lt;`; names that are not HTML or `ac:`/`ri:` elements are never treated as markup. |
 
 ## Directives
 
