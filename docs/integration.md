@@ -64,11 +64,15 @@ file and record the kit commit it came from.
 | Markdown rollup | `scripts/markdown_rollup.py` | Standard library | [Guide](tools/markdown-rollup.md) |
 | Mermaid ↔ Miro binding | `scripts/miro_mermaid_helper.py` | Standard library; an agent with Miro's connector | [Guide](tools/miro-mermaid-helper.md) |
 | Mermaid diagram export | `scripts/diagram_export.py` | `mmdc` for rendering | [Guide](tools/diagram-export.md) |
+| Review loop guard | `scripts/review_loop_guard.py` | Standard library, `git` | [Guide](tools/review-loop-guard.md) |
+| Merge marker, branch name, diff scope | `scripts/merge_marker_check.py`, `branch_name_check.py`, `diff_scope_summary.py` | Standard library, `git` | [Guide](tools/git-helpers.md) |
+| Session prompt contract | `scripts/session_prompt_contract.py` | Standard library | [Guide](tools/session-prompt-contract.md) |
 
 Keep project-specific values in the host that calls them: the converter's
 table signatures and text-only link rules, the renderer's `TaskTableSpec`,
 publishing and page IDs, the heading rules for each document type, rollup
-configs and presets, diagram manifests, and root-relative path prefixes. The
+configs and presets, branch-name prefixes, diff bucket rules, diagram
+manifests, and root-relative path prefixes. The
 downloader and Miro helper reach Confluence and Miro only through the user's
 own `acli` sign-in or an agent's connector; the kit holds no credentials. When
 adopting a tool, select a known kit revision and keep the host's previous route

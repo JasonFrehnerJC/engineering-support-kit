@@ -90,6 +90,29 @@ Git repository name. For selected and recent sessions, source metadata takes
 precedence so the dashboard can identify sessions from different repositories
 without exposing absolute paths.
 
+## Retrospective
+
+`session_retrospective.py` compares two consecutive windows of primary
+(non-subagent) sessions: sessions, turns, median length, long and mixed
+sessions, split warnings, helper coverage, tokens per turn, token
+concentration, and 40+ turn decision coverage. It reads the same project
+config and session sources as the monitor, and its output excludes prompts,
+responses, commands, and paths.
+
+```bash
+python3 session_support/session_retrospective.py --window 30
+python3 session_support/session_retrospective.py --days 7 --format json --output week.json
+python3 session_support/session_retrospective.py --current-week --agent claude
+```
+
+`--window N` compares the latest N sessions with the N before them; `--days N`
+compares the latest N calendar days with the preceding N (in local time, with
+`--end-at` to fix the end); `--since` and `--current-week` start the latest
+window at a date. `--agent` defaults to the config's `default_agent`. When
+source history begins after the requested comparison start, the report marks
+the comparison incomplete instead of presenting partial deltas. Token totals
+are usage telemetry, not cost.
+
 ## Contracts
 
 - live snapshot: version 4

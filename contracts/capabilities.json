@@ -120,6 +120,42 @@
       "kind": "external-cli",
       "implementation": "scripts/diagram_export.py",
       "human_judgment": "Which diagrams to export and whether changed images are committed."
+    },
+    {
+      "id": "review.loop_guard",
+      "kind": "deterministic",
+      "implementation": "scripts/review_loop_guard.py",
+      "human_judgment": "Which findings are real, when they are closed, and whether to commit or split."
+    },
+    {
+      "id": "git.merge_markers",
+      "kind": "deterministic",
+      "implementation": "scripts/merge_marker_check.py",
+      "human_judgment": "How to resolve each conflict."
+    },
+    {
+      "id": "git.branch_name",
+      "kind": "deterministic",
+      "implementation": "scripts/branch_name_check.py",
+      "human_judgment": "Which prefixes and naming rules the project adopts."
+    },
+    {
+      "id": "git.diff_scope",
+      "kind": "deterministic",
+      "implementation": "scripts/diff_scope_summary.py",
+      "human_judgment": "Whether a diff's size and mix warrant a split."
+    },
+    {
+      "id": "session.prompt_contract",
+      "kind": "deterministic",
+      "implementation": "scripts/session_prompt_contract.py",
+      "human_judgment": "The session's owner, goal, and stopping point."
+    },
+    {
+      "id": "session.retrospective",
+      "kind": "deterministic",
+      "implementation": "session_support/session_retrospective.py",
+      "human_judgment": "What a change between windows means and which action to take."
     }
   ]
 }

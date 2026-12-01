@@ -18,12 +18,16 @@ constraints, or current state.
 - copy-with-provenance skill installation and drift detection;
 - adapters for Codex, Claude, Gemini, JetBrains, and shell;
 - portable local session monitoring, history, support reports, and split advice
-  for Codex, Claude Code, Gemini CLI, and Junie;
+  for Codex, Claude Code, Gemini CLI, and Junie, including a window-over-window
+  retrospective;
 - document tools: a Confluence export converter, a Markdown to Confluence
   storage renderer (optional `Markdown` dependency), read-only template heading
   checks, a Markdown rollup builder, a Mermaid ↔ Miro binding helper, and two
   tools that call a user-installed command: a Confluence page-tree downloader
   (Atlassian CLI) and a Mermaid diagram exporter (`mmdc`);
+- workflow checks: a review loop guard that bounds review and fix cycles, git
+  helpers (merge markers, branch names, diff scope), and a session prompt
+  contract validator;
 - an optional Rider status-bar plugin that reads the session monitor's
   sanitized loopback contract (see
   [Decision 0002](docs/decisions/0002-optional-tools-outside-the-core.md));
@@ -81,6 +85,12 @@ These tools also work on their own, without a project contract:
   diagrams in Markdown to Miro boards.
 - [Mermaid diagram export](docs/tools/diagram-export.md): render titled
   Mermaid diagrams to SVG and PNG.
+- [Review loop guard](docs/tools/review-loop-guard.md): keep review and fix
+  cycles bounded by one recorded contract.
+- [Git helpers](docs/tools/git-helpers.md): merge-marker, branch-name, and
+  diff-scope checks.
+- [Session prompt contract](docs/tools/session-prompt-contract.md): scope a
+  session before it starts.
 
 ## Authority
 

@@ -2,6 +2,11 @@
 
 ## 0.1.0-dev
 
+- Added generic workflow tools ported from a consuming project, each with tests:
+  a review loop guard, merge-marker, branch-name, and diff-scope git helpers,
+  a session prompt contract validator, and a window-over-window session
+  retrospective. Project values (branch prefixes, diff buckets, owner lookup,
+  base branches) are parameters with neutral defaults.
 - The Confluence storage renderer escapes tag-like prose that names no HTML
   element (`List<Node>`, `<placeholder>`) instead of failing XML validation;
   real HTML, code spans, and code blocks are untouched.
