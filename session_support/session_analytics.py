@@ -443,3 +443,60 @@ def warning_state(
         "thresholds": limits,
         "thresholds_overridden": limits != baseline,
     }
+
+
+SESSION_TYPES = ("primary", "subagent", "unknown")
+USAGE_FIELDS = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens", "total_tokens")
+
+
+def usage_by_session_type(sessions: list[tuple]) -> dict[str, Any]:
+    """Token usage split into primary, delegated (sub-agent), and unknown/legacy sessions.
+
+    ``sessions`` holds (session type, completed turns, tokens available[, in-progress usage]) in
+    discovery order. The optional usage is a turn that never closed (a Claude sub-agent file ends
+    without ``end_turn``); its tokens are counted but it is not a completed turn.
+    A turn that carries a turn id and repeats an earlier (id, prompt, response) is counted once:
+    forked sub-agent rollouts inherit their parent's turns, and each fork keeps only its own
+    tail-turn usage. Turns without an id are never treated as duplicates. Sessions whose source
+    exposes no token telemetry add no tokens and are not counted in ``token_sessions``.
+    """
+    def empty() -> dict[str, Any]:
+        return {"sessions": 0, "token_sessions": 0, "turns": 0, **{field: 0 for field in USAGE_FIELDS}}
+
+    by_type = {kind: empty() for kind in SESSION_TYPES}
+    seen: set[tuple[str, str, str]] = set()
+    duplicates = 0
+    in_progress_tokens = 0
+    for kind, turns, tokens_available, *extra in sessions:
+        bucket = by_type.setdefault(kind, empty())
+        bucket["sessions"] += 1
+        bucket["token_sessions"] += int(bool(tokens_available))
+        for turn in turns:
+            turn_id = str(turn.get("turn_id") or "")
+            if turn_id:
+                identity = (turn_id, str(turn.get("user_message") or ""), str(turn.get("last_agent_message") or ""))
+                if identity in seen:
+                    duplicates += 1
+                    continue
+                seen.add(identity)
+            bucket["turns"] += 1
+            if tokens_available:
+                usage = normalize_token_usage(turn.get("token_usage"))
+                for field in USAGE_FIELDS:
+                    bucket[field] += usage[field]
+        if tokens_available and extra and extra[0]:
+            pending = normalize_token_usage(extra[0])
+            for field in USAGE_FIELDS:
+                bucket[field] += pending[field]
+            in_progress_tokens += pending["total_tokens"]
+    combined = empty()
+    for bucket in by_type.values():
+        for key in combined:
+            combined[key] += bucket[key]
+    for bucket in (*by_type.values(), combined):
+        bucket["uncached_input_tokens"] = max(0, bucket["input_tokens"] - bucket["cached_input_tokens"])
+        if bucket["sessions"] and not bucket["token_sessions"]:
+            for field in (*USAGE_FIELDS, "uncached_input_tokens"):
+                bucket[field] = None
+    return {"by_type": by_type, "combined": combined, "duplicate_turns_excluded": duplicates,
+            "in_progress_total_tokens": in_progress_tokens}

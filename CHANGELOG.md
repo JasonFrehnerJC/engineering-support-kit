@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev
 
+- Session reports now include usage by session type: primary, delegated
+  (sub-agent), and unknown/legacy sessions with a combined total, counting turns
+  that forked sub-agent rollouts inherit from their parent once. Codex turns
+  record their turn id so this works. Matches the source report's totals on its
+  fixture (190 tokens combined, 150 primary, 40 delegated, 1 duplicate excluded).
+  The headline token total is labelled primary-only. Usage from turns that never
+  close (Claude sub-agent files) is counted in this section and noted.
 - Added the Codex adapter for the governance policy hook: a deny-only, fail-closed
   hook and a generator for Codex exec-policy prefix rules, both reading the
   consumer's policy. The adapter takes its repository root from Git, never

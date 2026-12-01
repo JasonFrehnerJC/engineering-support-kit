@@ -70,6 +70,7 @@ from session_analytics import (  # noqa: E402,F401  (re-exported for consumers)
     DEFAULT_SEMANTIC_POLICY,
     decision_payload,
     token_payload,
+    usage_by_session_type,
     analytics_payload,
     infer_phase_history,
     apply_phase_edits,
@@ -81,6 +82,7 @@ from session_analytics import (  # noqa: E402,F401  (re-exported for consumers)
 )
 from session_reports import (  # noqa: E402,F401  (re-exported for consumers)
     report_number,
+    usage_by_session_type_lines,
     report_percent,
     report_clip,
     report_table,
@@ -596,6 +598,44 @@ class SessionMonitor:
         paths = [path for path in self.source.files(self.since) if self.source.metadata(path).session_type != "subagent"]
         return paths[-30:] if scope == "last-30" else paths
 
+    def usage_by_session_type(self, scope: str) -> dict[str, Any]:
+        """Token usage for a report scope, split into primary, delegated, and unknown sessions.
+
+        The scope's primary sessions (current: the target; last-30: the latest 30; all: every
+        one) are always included. A delegated session is included when its parent is a selected
+        session or an already-included delegated session, so nested sub-agents count. Scope "all"
+        includes every session, including legacy forks of sessions that have since gone. Sessions
+        of unknown type are included only in scope "all", because nothing ties them to a selection.
+        """
+        selected = set(self._report_paths(scope))
+        files = self.source.files(self.since)
+        metadata = {path: self.source.metadata(path) for path in files}
+        included = set(files) if scope == "all" else set(selected)
+        known_ids = {metadata[path].session_id for path in included if path in metadata}
+        grew = scope != "all"
+        while grew:
+            grew = False
+            for path in files:
+                item = metadata[path]
+                if path not in included and item.session_type == "subagent" and item.parent_session_id in known_ids:
+                    included.add(path)
+                    known_ids.add(item.session_id)
+                    grew = True
+        sessions = []
+        for path in files:
+            if path not in included:
+                continue
+            state = self.source.parse(path, self.category_config, None)
+            sessions.append((
+                metadata[path].session_type,
+                state.turns,
+                bool(state.telemetry_availability.get("tokens", True)),
+                state.in_progress_token_usage,
+            ))
+        result = usage_by_session_type(sessions)
+        result["scope"] = scope
+        return result
+
     def content_snapshot(self) -> dict[str, Any]:
         with self.lock:
             path = self._target()
@@ -613,6 +653,23 @@ class SessionMonitor:
                 "paths": content_paths(turn.get("user_message"), turn.get("last_agent_message"), *(turn.get("commands") or [])),
             } for turn in state.turns],
         }
+
+    def report_filename(self, scope: str, include_content: bool = False, report_paths: list[Path] | None = None) -> str:
+        """The default file name for a report, without building the report."""
+        if scope not in {"current", "last-30", "all"}:
+            raise ValueError("Report scope must be current, last-30, or all.")
+        report_paths = self._report_paths(scope) if report_paths is None else report_paths
+        now_stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        if scope == "current" and report_paths:
+            state = self.source.parse(report_paths[0], self.category_config, None)
+            started = re.sub(r"[^0-9]", "", str(state.session_started_at or ""))[:14] or now_stamp
+            identity = re.sub(r"[^A-Za-z0-9_-]", "_", state.session_id or report_paths[0].stem)[:80]
+            filename = f"session-report-{identity}-{started}.md"
+        else:
+            filename = f"session-report-{scope}-{now_stamp}.md"
+        if include_content:
+            filename = filename.removesuffix(".md") + "-sensitive.md"
+        return filename
 
     def generated_report(self, scope: str, include_content: bool = False) -> dict[str, str]:
         if scope not in {"current", "last-30", "all"}:
@@ -642,6 +699,8 @@ class SessionMonitor:
         ]
         for item in sessions:
             lines.append(f"| {item.get('repository') or self.project_name} | {item.get('started_at') or 'unknown'} | {item['completed_turns']} | {item['total_tokens'] if item['total_tokens'] is not None else 'unavailable'} | {item['warning']} |")
+        lines.append("")
+        lines.extend(usage_by_session_type_lines(self.usage_by_session_type(scope)))
         if include_content:
             lines.extend(["", "> WARNING: This report includes prompts, responses, tool-call arguments, commands, and paths by explicit request."])
             for path in report_paths:
@@ -659,16 +718,7 @@ class SessionMonitor:
                         "", "**Tool calls**", "", *(f"- `{item.get('name') or 'tool'}`: `{item.get('arguments') or '<none>'}`" for item in tool_calls if isinstance(item, dict)),
                         "", "**Paths**", "", *(f"- `{value}`" for value in paths), "",
                     ])
-        now_stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        if scope == "current" and report_paths:
-            state = self.source.parse(report_paths[0], self.category_config, None)
-            started = re.sub(r"[^0-9]", "", str(state.session_started_at or ""))[:14] or now_stamp
-            identity = re.sub(r"[^A-Za-z0-9_-]", "_", state.session_id or report_paths[0].stem)[:80]
-            filename = f"session-report-{identity}-{started}.md"
-        else:
-            filename = f"session-report-{scope}-{now_stamp}.md"
-        if include_content:
-            filename = filename.removesuffix(".md") + "-sensitive.md"
+        filename = self.report_filename(scope, include_content, report_paths)
         return {"scope": scope, "include_content": include_content, "filename": filename, "content": "\n".join(lines) + "\n"}
 
     def generated_session_reports(

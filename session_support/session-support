@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
 import session_monitor as monitor_module
+from session_reports import usage_by_session_type_lines
 
 
 def shared_parser() -> argparse.ArgumentParser:
@@ -90,7 +91,9 @@ def support_report(session_monitor: monitor_module.SessionMonitor, scope: str = 
         "token_telemetry": {
             "available_sessions": token_sessions,
             "total_tokens": total_tokens if token_sessions else None,
+            "note": "Primary sessions only; see usage_by_session_type for delegated sessions.",
         },
+        "usage_by_session_type": session_monitor.usage_by_session_type(scope),
         "sessions": history,
     }
 
@@ -102,7 +105,7 @@ def markdown_report(report: dict) -> str:
         f"- Agent: `{report['source']}`",
         f"- Scope: `{report['scope']}`",
         f"- Sessions: {report['session_count']}",
-        f"- Total tokens: {report['token_telemetry']['total_tokens'] if report['token_telemetry']['total_tokens'] is not None else 'unavailable'}",
+        f"- Total tokens (primary sessions): {report['token_telemetry']['total_tokens'] if report['token_telemetry']['total_tokens'] is not None else 'unavailable'}",
         "",
         "## Categories",
         "",
@@ -113,6 +116,8 @@ def markdown_report(report: dict) -> str:
     lines.extend(["", "## Sessions", "", "| Repository | Started | Turns | Tokens | Warning |", "| --- | --- | ---: | ---: | --- |"])
     for item in report["sessions"]:
         lines.append(f"| {item.get('repository') or 'unknown'} | {item.get('started_at') or 'unknown'} | {item['completed_turns']} | {item['total_tokens'] if item['total_tokens'] is not None else 'unavailable'} | {item['warning']} |")
+    lines.append("")
+    lines.extend(usage_by_session_type_lines(report["usage_by_session_type"]))
     return "\n".join(lines) + "\n"
 
 
@@ -160,8 +165,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             report = support_report(session_monitor, args.scope)
             rendered = json.dumps(report, indent=2) + "\n" if args.format == "json" else markdown_report(report)
-            generated = session_monitor.generated_report(args.scope, False)
-            default_filename = generated["filename"] if args.format == "markdown" else generated["filename"].removesuffix(".md") + ".json"
+            default_filename = session_monitor.report_filename(args.scope, False)
+            if args.format != "markdown":
+                default_filename = default_filename.removesuffix(".md") + ".json"
         if args.output:
             target = args.output.expanduser()
             if args.per_session:

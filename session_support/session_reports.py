@@ -116,3 +116,39 @@ def render_status(snapshot: dict[str, Any]) -> str:
         "Next action:",
         warning["recommended_action"],
     ]) + "\n"
+
+
+USAGE_TYPE_LABELS = (
+    ("primary", "Primary sessions"),
+    ("subagent", "Delegated/sub-agent sessions"),
+    ("unknown", "Unknown/legacy sessions"),
+)
+
+
+def usage_by_session_type_lines(summary: dict[str, Any]) -> list[str]:
+    """Markdown for a usage_by_session_type summary (see session_analytics)."""
+    rows = [
+        [label, report_number(summary["by_type"][kind]["sessions"]), report_number(summary["by_type"][kind]["turns"]),
+         report_number(summary["by_type"][kind]["total_tokens"]), report_number(summary["by_type"][kind]["input_tokens"]),
+         report_number(summary["by_type"][kind]["cached_input_tokens"]), report_number(summary["by_type"][kind]["output_tokens"]),
+         report_number(summary["by_type"][kind]["reasoning_output_tokens"])]
+        for kind, label in USAGE_TYPE_LABELS
+    ]
+    combined = summary["combined"]
+    rows.append(["Combined", report_number(combined["sessions"]), report_number(combined["turns"]),
+                 report_number(combined["total_tokens"]), report_number(combined["input_tokens"]),
+                 report_number(combined["cached_input_tokens"]), report_number(combined["output_tokens"]),
+                 report_number(combined["reasoning_output_tokens"])])
+    return [
+        "## Usage By Session Type", "",
+        *report_table(["Session type", "Sessions", "Turns", "Total tokens", "Input", "Cached input", "Output", "Reasoning output"], rows),
+        "",
+        f"- Inherited duplicate turns excluded: {summary['duplicate_turns_excluded']}",
+        *([f"- Includes {report_number(summary['in_progress_total_tokens'])} tokens from turns that never closed, "
+           "such as Claude sub-agent files, which end without an end-of-turn marker."]
+          if summary.get("in_progress_total_tokens") else []),
+        "- Forked delegated sessions repeat their parent's turns; each repeated turn is counted once.",
+        "- Delegated sessions are included when their parent is in the report scope; unknown/legacy sessions only in scope `all`.",
+        "- Token totals are usage telemetry, not cost.",
+        "",
+    ]

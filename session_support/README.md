@@ -37,6 +37,22 @@ composition, tool-first compliance, category costs, turn trends, highest-cost
 turns, and timing/cache problem areas. Prompts and responses remain excluded
 unless `--include-content` is explicitly requested.
 
+Every report, in JSON or Markdown, ends with a usage-by-session-type section
+(`usage_by_session_type` in JSON): sessions, turns, and input, cached, output,
+and reasoning tokens for primary sessions, delegated (sub-agent) sessions, and
+unknown/legacy sessions, plus a combined total. The headline token total and the
+session table cover primary sessions only; delegated work appears in this section
+and in the combined row. Forked delegated sessions repeat their parent's turns, so
+a turn that carries a turn id and repeats an earlier turn with the same prompt and
+response is counted once, and the section says how many were excluded. Turns
+without ids (Claude, Gemini, and Junie sources) are never treated as duplicates.
+Scope decides which delegated sessions count: `current` and `last-30` include the
+delegated sessions whose parent is in scope, and `all` includes every delegated and
+unknown-type session. A source with no token telemetry shows `unavailable`. Claude sub-agent files end
+without an end-of-turn marker, so their usage (and that of any other turn still
+open) is counted from the file's assistant messages and called out in a note; it
+is in this section but not in the headline total or the session table.
+
 The dashboard offers the same three Markdown downloads. It also shows average
 cache ratio, helper invocation details, category token cost, highest-cost turn
 diagnostics, and Codex duration/TTFT when source timestamps are available.

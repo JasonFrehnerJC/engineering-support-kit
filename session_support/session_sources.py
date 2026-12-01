@@ -120,6 +120,8 @@ class ParserState:
     current_tool_details: list[dict[str, str]] = field(default_factory=list)
     current_total_token_usage: dict[str, int] = field(default_factory=dict)
     last_token_usage: dict[str, int] = field(default_factory=dict)
+    # Usage of a turn that never closed (Claude sub-agent files end without end_turn); not in `turns`.
+    in_progress_token_usage: dict[str, int] = field(default_factory=dict)
     previous_completed_token_usage: dict[str, int] = field(default_factory=dict)
     model_context_window: int | None = None
     current_turn_started_at: str | None = None
@@ -276,6 +278,8 @@ class IncrementalRolloutParser:
             turn_payload["duration_ms"] = max(0, int((completed - started).total_seconds() * 1000)) if started and completed else None
             turn_payload["ttft_ms"] = max(0, int((first - started).total_seconds() * 1000)) if started and first else None
             turn_payload["completed_at"] = event_timestamp
+            # Forked sub-agent rollouts repeat the parent's turns; the id lets reports count each once.
+            turn_payload["turn_id"] = str(payload.get("turn_id") or "") or None
             self.state.turns.append(turn_payload)
             self.state.previous_completed_token_usage = dict(self.state.current_total_token_usage)
             self.state.turn_in_progress = False
@@ -508,6 +512,8 @@ class ClaudeSessionSource(SessionSource):
             field: sum(int(turn.get("token_usage", {}).get(field) or 0) for turn in parsed.turns)
             for field in TOKEN_FIELDS
         }
+        if any(turn_usage.values()):
+            parsed.in_progress_token_usage = dict(turn_usage)
         parsed.offset = path.stat().st_size
         return parsed
 
