@@ -58,5 +58,28 @@ rule id `unparsed-shell`.
 - A project that adopts it should keep a fixture table for its own policy, as the
   kit does for the example, and compare decisions before switching an existing
   hook to the kit's engine.
-- Hooks for other clients are separate decisions. A Codex adapter needs the
-  generated prefix-rule files and is not part of this decision.
+- Hooks for other clients are separate decisions.
+
+## Addendum: Codex adapter
+
+The same rules apply to a Codex adapter, with these differences, because Codex
+hooks cannot ask:
+
+- The adapter is deny-only. Where Codex will not prompt for an ask-class call
+  (a spelling the prefix rules miss, a patch, a tool Codex is not configured to
+  prompt for, or a no-prompt permission mode), it denies and says why.
+- Codex itself prompts through exec-policy prefix rules that the kit generates
+  from the policy (`governance_codex_rules.py`). The adapter and the generated
+  file must come from the same policy, so the generator is part of the package.
+- The kit generates the rules file but never writes it into a consuming
+  project; a person reviews it and runs the generator there.
+- The prefix-rule format was checked against one tested Codex version, recorded
+  in the generated header, and is re-checked on upgrade.
+- Codex fails open on a hook timeout, crash, or missing interpreter, and the
+  adapter cannot prevent that; "fail closed" for Codex means it blocks on every
+  error it can catch. The adapter also assumes the generated rules file is
+  present and current: with a missing or stale file, plain ask-class spellings
+  run without a prompt. Consumers check the file in CI.
+- The adapter never reads `CLAUDE_PROJECT_DIR`, because a wrong repository root
+  would silently disable the relative path rules that protect the guardrails.
+- A code-level check that the rules file is current is a possible later change.

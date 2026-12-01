@@ -28,8 +28,8 @@ constraints, or current state.
 - workflow checks: a review loop guard that bounds review and fix cycles, git
   helpers (merge markers, branch names, diff scope), and a session prompt
   contract validator;
-- an opt-in governance policy hook for Claude Code (consumer-owned policy, deny
-  or ask only, fail closed, redacted audit log) with an example policy (see
+- an opt-in governance policy hook for Claude Code and Codex (consumer-owned
+  policy, deny or ask only, redacted audit log) with an example policy (see
   [Decision 0003](docs/decisions/0003-governance-policy-hook.md));
 - an optional Rider status-bar plugin that reads the session monitor's
   sanitized loopback contract (see

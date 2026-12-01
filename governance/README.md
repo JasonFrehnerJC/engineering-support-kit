@@ -9,7 +9,7 @@ governance document stays the authority. See
 ## Requirements
 
 - Python 3.9 or later. Standard library only. No network access.
-- Claude Code, for the shipped adapter. The engine is client-neutral.
+- Claude Code or Codex, for the shipped adapters. The engine is client-neutral.
 
 ## Files
 
@@ -17,6 +17,8 @@ governance document stays the authority. See
 | --- | --- |
 | `governance_policy.py` | Engine: loads a policy, evaluates one event, keeps the audit log and the per-session "seen files" list. Also a CLI (`--check`, `--evaluate`, `--record-seen`). |
 | `governance_claude_hook.py` | Claude Code `PreToolUse` and `PostToolUse` adapter. Fails closed. |
+| `governance_codex_hook.py` | Codex `PreToolUse` and `PostToolUse` adapter. Deny-only, because Codex hooks cannot ask. Fails closed. |
+| `governance_codex_rules.py` | Generates Codex exec-policy prefix rules from the policy, so Codex itself prompts for canonical spellings. |
 | `governance_audit.py` | Summarizes the audit log by outcome, client, and rule. |
 | `policy.example.json` | Example policy. Non-authoritative: copy and edit it. |
 
@@ -78,6 +80,7 @@ Fields that carry your project's values:
 | `path_sets` | Secret paths, client configuration paths, and any others your rules name. |
 | `nested_repositories` | Folders with their own Git repositories, listed in the reason of rules that set `"context": "dirty_tree_status"`. |
 | `writers.paired_suffixes` | Suffixes whose files move together, so a `mv` of only those is not a write (used by rules with `allow_paired_move`). |
+| `codex_prefixes` | Optional, per rule: canonical command prefixes for Codex when a rule's shell clause cannot be turned into one. |
 | `mcp.local_servers` | Local MCP servers whose write verbs are not external writes. |
 | `allowlist` | Reviewed tools that skip the unreviewed-tool rule. |
 | `ask_enforcement` | `prompt` (default) asks; `log` lets ask-class calls run and records them. Deny always blocks. |
@@ -85,6 +88,75 @@ Fields that carry your project's values:
 
 A shell command the engine cannot parse with confidence, such as `eval` or a
 variable used as a command name, asks under the fixed rule id `unparsed-shell`.
+
+## Codex
+
+Codex hooks cannot ask: an `ask` decision is ignored and the call continues. So
+the Codex adapter works with generated Codex prefix rules, which make Codex
+prompt for plain spellings of ask-class commands:
+
+1. Generate the rules from your policy and keep the file under `.codex/rules/`:
+
+   ```bash
+   python3 governance/governance_codex_rules.py \
+     --policy .engineering-support-kit/governance-policy.json \
+     --output .codex/rules/governance.rules
+   ```
+
+   Run it again with `--check` in CI to catch a stale file. Deny rules become
+   `forbidden` for exact prefixes only; ask rules become `prompt` and may
+   over-match. Conditions a prefix cannot express are listed in the file header
+   as hook-only.
+
+2. Review, then wire the hook in `.codex/hooks.json`. The kit never does this:
+
+   ```json
+   {
+     "hooks": {
+       "PreToolUse": [{"matcher": "^(Bash|apply_patch|mcp__.*)$", "hooks": [{
+         "type": "command",
+         "command": "python3 \"$(git rev-parse --show-toplevel)/tools/engineering-support-kit/governance/governance_codex_hook.py\" --policy \"$(git rev-parse --show-toplevel)/.engineering-support-kit/governance-policy.json\" --pre",
+         "timeout": 10
+       }]}],
+       "PostToolUse": [{"matcher": "^(Bash|apply_patch)$", "hooks": [{
+         "type": "command",
+         "command": "python3 \"$(git rev-parse --show-toplevel)/tools/engineering-support-kit/governance/governance_codex_hook.py\" --policy \"$(git rev-parse --show-toplevel)/.engineering-support-kit/governance-policy.json\" --post",
+         "timeout": 10
+       }]}]
+     }
+   }
+   ```
+
+What the adapter does with `ask_enforcement` `prompt`:
+
+| Call | Result |
+| --- | --- |
+| Deny rule | Deny. |
+| Ask rule, and Codex will prompt (the prefix rules cover every ask-class piece of the command) | Silent; Codex prompts. |
+| Ask rule, and Codex would not prompt (`env git push`, `git -C x push`, a chain Codex cannot split) | Deny, naming a plain spelling Codex does prompt on, if one exists. |
+| Ask rule in `bypassPermissions` or `dontAsk` mode | Deny; no prompt would happen. |
+| `apply_patch` hitting an ask rule | Deny; Codex cannot prompt for patches. |
+| MCP or app tool hitting an ask rule | Silent only when your Codex config makes Codex prompt for that tool (`default_tools_approval_mode` `writes` or `prompt`, a user reviewer); otherwise deny. |
+| Other Codex tools | Not governed here. |
+
+**Where Codex fails open.** Unlike Claude Code, Codex has no `onFailure: block`:
+if the hook times out, crashes, or Python is missing, Codex runs the call. The
+adapter exits 2 (block) on every error it can catch, but it cannot cover those
+cases. Also, for a plain spelling such as `git push` the hook stays silent
+because it assumes Codex will prompt, and that is true only if
+`.codex/rules/governance.rules` was generated from this same policy and is
+current. If the file is missing or stale, that command runs with no prompt. Check
+it in CI with `--check`, and regenerate it whenever the policy changes.
+
+The adapter finds the repository from `SUPPORT_KIT_GOVERNANCE_REPO_ROOT`, else
+`git rev-parse --show-toplevel` in the hook's working directory. It does not use
+`CLAUDE_PROJECT_DIR`, which Codex can inherit from a Claude session's shell.
+
+With `ask_enforcement` `log`, ask-class calls run and are audited, the generated
+rules contain deny rules only, and deny rules still block. The Codex config files
+read for the MCP check are `$CODEX_HOME/config.toml` (default `~/.codex`) and
+`.codex/config.toml` in the project. The prefix rules and the `codex_prefixes`
+rule field were checked with codex-cli 0.167.1; re-check them when you upgrade.
 
 ## Audit log
 
@@ -106,7 +178,8 @@ stop it.
 | Variable | Use |
 | --- | --- |
 | `SUPPORT_KIT_GOVERNANCE_POLICY` | Policy path when `--policy` is not given. |
-| `SUPPORT_KIT_GOVERNANCE_REPO_ROOT` | Repository root; default `CLAUDE_PROJECT_DIR`, then the Git top level. |
+| `SUPPORT_KIT_GOVERNANCE_REPO_ROOT` | Repository root. Default: `CLAUDE_PROJECT_DIR` then the Git top level for the Claude adapter; the Git top level only for the Codex adapter. |
+| `CODEX_HOME` | Codex adapter only: where Codex's `config.toml` is read from (default `~/.codex`). |
 | `SUPPORT_KIT_GOVERNANCE_STATE_DIR` | Seen-files and state folder (default `~/.engineering-governance`). |
 | `SUPPORT_KIT_GOVERNANCE_AUDIT_DIR` | Audit folder. |
 | `SUPPORT_KIT_GOVERNANCE_AUDIT_RETENTION_DAYS` | Overrides the policy's retention. |
@@ -128,6 +201,6 @@ configured until that matches and you have a rollback.
 
 ## Not included
 
-A Codex adapter and the generated Codex prefix rules are not part of this
-package. Contract checks that tie a policy to a project's governance document
-stay in the project.
+Adapters for other clients, such as Antigravity's rule and permission files.
+Contract checks that tie a policy to a project's governance document stay in the
+project.

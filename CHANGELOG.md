@@ -2,6 +2,11 @@
 
 ## 0.1.0-dev
 
+- Added the Codex adapter for the governance policy hook: a deny-only, fail-closed
+  hook and a generator for Codex exec-policy prefix rules, both reading the
+  consumer's policy. The adapter takes its repository root from Git, never
+  from `CLAUDE_PROJECT_DIR`. Hook decisions matched the source hook on 892 comparisons
+  across both enforcement modes. Decision 0003 has an addendum.
 - Added an opt-in governance policy hook ported from a consuming project: a
   policy engine, a fail-closed Claude Code adapter, an audit summary, and an
   example policy under `governance/`, with Decision 0003. The policy is always
