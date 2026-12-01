@@ -14,6 +14,7 @@ SCANNED_ROOTS = [
     ROOT / "skills",
     ROOT / "templates",
     ROOT / "session_support",
+    ROOT / "governance",
     ROOT / "adapters",
     ROOT / "tests",
     ROOT / "docs",

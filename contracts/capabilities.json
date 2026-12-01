@@ -156,6 +156,24 @@
       "kind": "deterministic",
       "implementation": "session_support/session_retrospective.py",
       "human_judgment": "What a change between windows means and which action to take."
+    },
+    {
+      "id": "governance.policy",
+      "kind": "deterministic",
+      "implementation": "governance/governance_policy.py",
+      "human_judgment": "Which rules the project adopts and every decision to change its policy."
+    },
+    {
+      "id": "governance.hook.claude",
+      "kind": "client-adapter",
+      "implementation": "governance/governance_claude_hook.py",
+      "human_judgment": "Whether to install the hook and which enforcement mode to use."
+    },
+    {
+      "id": "governance.audit",
+      "kind": "deterministic",
+      "implementation": "governance/governance_audit.py",
+      "human_judgment": "What a pattern of denied or asked calls means."
     }
   ]
 }

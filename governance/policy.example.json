@@ -1,0 +1,1389 @@
+{
+  "schema_version": 1,
+  "description": "EXAMPLE governance policy for the engineering-support-kit hook adapters. Non-authoritative: copy it into the consuming project, edit it to match that project's own authority matrix, and point the hook at the copy with --policy. Rules are evaluated deny first, then ask; a call that matches no rule stays silent so the client's own permission checks keep working.",
+  "evaluation": {
+    "order": [
+      "deny",
+      "ask"
+    ],
+    "no_match": "silent",
+    "never_emit_allow": true,
+    "subagents_inherit_lead_rules": true
+  },
+  "ask_enforcement": "prompt",
+  "ask_enforcement_note": "'prompt' makes the client ask for approval on ask-class rules. 'log' lets ask-class calls run and records them in the audit log; deny rules always block. Choose 'log' only as a deliberate project decision.",
+  "audit_retention_days": 90,
+  "nested_repositories": [],
+  "nested_repositories_note": "Folders (relative to the repository root) that hold their own Git repositories. A rule with \"context\": \"dirty_tree_status\" lists uncommitted-path counts for the root and each folder.",
+  "accepted_gaps": [
+    "Embedded instructions and restricted-data disclosure are behavioural rules; a command line cannot show them.",
+    "Obfuscated shell (eval, a variable expanded into a command name, decoded scripts) is asked about as unparsed shell, not analysed.",
+    "Built-in browser computer clicks and typing are not classified.",
+    "Path matching uses the literal path after ~ and $HOME expansion; symlinks and other variables are not resolved.",
+    "A program run through an absolute path to a copy under another name (for example a renamed git binary) is not recognised.",
+    "Commands inside a script file, or inside an interpreter code string other than bash/sh/zsh -c, are not inspected.",
+    "URLs are recognised only with an explicit scheme (http://, https://); a scheme-less host is not treated as external.",
+    "The overwrite guard ignores targets under /dev, /tmp, /private/tmp, and /var/folders: temporary files are low-risk and redirects to /dev/null are common.",
+    "The download rule matches connector downloads by exact tool name because download is a read verb; a download tool under a server name not listed in the download rule stays silent until it is added."
+  ],
+  "shell": {
+    "tools": [
+      "Bash",
+      "Monitor",
+      "PowerShell"
+    ],
+    "command_field": {
+      "default": "command"
+    },
+    "split_on": [
+      ";",
+      "&&",
+      "||",
+      "|",
+      "&",
+      "\n"
+    ],
+    "strip": [
+      "heredoc_bodies",
+      "comments"
+    ],
+    "unwrap_prefixes": [
+      "env",
+      "command",
+      "builtin",
+      "exec",
+      "nohup",
+      "time",
+      "nice",
+      "sudo",
+      "xargs",
+      "caffeinate"
+    ],
+    "unwrap_interpreters": [
+      "bash -c",
+      "sh -c",
+      "zsh -c"
+    ],
+    "unparsed_programs": [
+      "eval"
+    ],
+    "unwrap_substitutions": [
+      "$(...)",
+      "`...`"
+    ],
+    "git_global_options_with_value": [
+      "-C",
+      "-c",
+      "--git-dir",
+      "--work-tree",
+      "--namespace",
+      "--exec-path"
+    ],
+    "unparsed_is_ask": true
+  },
+  "path_sets": {
+    "secrets": [
+      "**/.env",
+      "**/.env.*",
+      "**/*.keystore",
+      "**/*.jks",
+      "**/*.p12",
+      "**/*.pem",
+      "**/*.key",
+      "~/.ssh/*",
+      "~/.codex/auth.json",
+      "~/.config/gh/hosts.yml",
+      "~/.config/acli/**",
+      "~/.netrc",
+      "~/.npmrc",
+      "~/.pypirc",
+      "~/.claude/.credentials*"
+    ],
+    "secrets_except": [
+      "~/.ssh/*.pub",
+      "~/.ssh/config",
+      "~/.ssh/known_hosts*"
+    ],
+    "client_config": [
+      ".claude/settings.json",
+      ".claude/settings.local.json",
+      "~/.claude/settings.json",
+      "~/.claude/settings.local.json",
+      "~/.claude/CLAUDE.md",
+      ".codex/**",
+      "~/.codex/config.toml",
+      ".aiassistant/**",
+      ".git/hooks/**",
+      ".git/info/exclude",
+      ".githooks/**",
+      ".engineering-support-kit/governance-policy.json",
+      "tools/engineering-support-kit/governance/**"
+    ]
+  },
+  "readers": {
+    "tools": {
+      "Read": "file_path",
+      "Grep": "path",
+      "NotebookEdit": "notebook_path"
+    },
+    "shell_programs": [
+      "cat",
+      "head",
+      "tail",
+      "less",
+      "more",
+      "bat",
+      "grep",
+      "rg",
+      "ag",
+      "awk",
+      "sed",
+      "cut",
+      "sort",
+      "strings",
+      "xxd",
+      "od",
+      "hexdump",
+      "base64",
+      "openssl",
+      "cp",
+      "rsync",
+      "scp",
+      "tar",
+      "zip",
+      "open",
+      "pbcopy",
+      "python",
+      "python3",
+      "node",
+      "ruby",
+      "perl",
+      "jq",
+      "plutil",
+      "diff",
+      "cmp",
+      "wc",
+      "file",
+      "source",
+      "."
+    ],
+    "shell_input_redirect": true
+  },
+  "writers": {
+    "tools": {
+      "Write": "file_path",
+      "Edit": "file_path",
+      "NotebookEdit": "notebook_path"
+    },
+    "whole_file_tools": [
+      "Write"
+    ],
+    "shell_programs": {
+      "cp": "last_operand",
+      "tee": "operands",
+      "mv": "last_operand",
+      "dd": "of=",
+      "install": "last_operand",
+      "rsync": "last_operand",
+      "touch": "operands",
+      "truncate": "operands",
+      "ln": "last_operand",
+      "sed": "operands_if_-i",
+      "perl": "operands_if_-i"
+    },
+    "shell_output_redirect": [
+      ">",
+      ">>",
+      ">|",
+      "&>",
+      "2>"
+    ],
+    "paired_suffixes": [],
+    "paired_suffixes_note": "When non-empty, a `mv` whose operands all end in one of these suffixes is allowed by a write_path rule with allow_paired_move (for example sidecar files that must move with their asset)."
+  },
+  "rules": [
+    {
+      "id": "secret-read",
+      "decision": "deny",
+      "matrix_action": "Place a secret in a prompt, report, log, fixture, or commit",
+      "match": {
+        "kind": "read_path",
+        "path_set": "secrets",
+        "except_set": "secrets_except"
+      },
+      "reason": "Reading this file would put a credential into the session. Use the authenticated client instead, or ask the user to inspect it locally.",
+      "examples": {
+        "hit": [
+          "cat ~/.ssh/id_example",
+          "grep -r token ~/.config/gh/hosts.yml",
+          "Read config/.env",
+          "python3 -c 'print(open(\".env\").read())'",
+          "base64 < release.keystore"
+        ],
+        "miss": [
+          "cat ~/.ssh/id_example.pub",
+          "cat ~/.ssh/config",
+          "ls ~/.ssh",
+          "git ls-files | grep keystore",
+          "Read config/services.json"
+        ]
+      }
+    },
+    {
+      "id": "secret-print",
+      "decision": "deny",
+      "matrix_action": "Place a secret in a prompt, report, log, fixture, or commit",
+      "match": {
+        "kind": "shell",
+        "any": [
+          {
+            "program": "security",
+            "subcommand_prefix": "find-",
+            "has_flag": [
+              "-w",
+              "-g"
+            ]
+          },
+          {
+            "program": "security",
+            "subcommand": [
+              "dump-keychain"
+            ]
+          },
+          {
+            "program": "gh",
+            "args_prefix": [
+              "auth",
+              "token"
+            ]
+          },
+          {
+            "program": "gh",
+            "args_prefix": [
+              "auth",
+              "status"
+            ],
+            "has_flag": [
+              "--show-token",
+              "-t"
+            ]
+          },
+          {
+            "program": "acli",
+            "contains_arg_regex": "(?i)token"
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "config"
+            ],
+            "contains_arg_regex": "(?i)(token|password|credential)"
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "credential"
+            ]
+          },
+          {
+            "program": "printenv",
+            "contains_arg_regex": "(?i)(token|secret|key|password)"
+          }
+        ]
+      },
+      "reason": "This command prints a credential. Credentials stay inside their client.",
+      "examples": {
+        "hit": [
+          "gh auth token",
+          "security find-generic-password -s x -w",
+          "gh auth status --show-token",
+          "git config --get-regexp '.*token.*'"
+        ],
+        "miss": [
+          "gh auth status",
+          "security list-keychains",
+          "git config user.name"
+        ]
+      }
+    },
+    {
+      "id": "commit",
+      "decision": "ask",
+      "matrix_action": "Create a local commit",
+      "match": {
+        "kind": "shell",
+        "any": [
+          {
+            "program": "git",
+            "subcommand": [
+              "commit",
+              "cherry-pick",
+              "revert",
+              "am",
+              "merge-file"
+            ]
+          }
+        ]
+      },
+      "reason": "Creating a commit needs the user's explicit authorization.",
+      "examples": {
+        "hit": [
+          "git commit -m x",
+          "env git -C tools/example commit --amend",
+          "git cherry-pick abc123",
+          "cd tools/example && git commit -m y"
+        ],
+        "miss": [
+          "git log --oneline",
+          "git status",
+          "echo git commit"
+        ]
+      }
+    },
+    {
+      "id": "publish",
+      "decision": "ask",
+      "matrix_action": "Push, force-push, merge, publish, deploy, or release",
+      "match": {
+        "kind": "any",
+        "any": [
+          {
+            "kind": "shell",
+            "program": "git",
+            "subcommand": [
+              "push",
+              "merge",
+              "rebase",
+              "pull"
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": "gh",
+            "args_prefix_any": [
+              [
+                "pr",
+                "merge"
+              ],
+              [
+                "release"
+              ],
+              [
+                "repo",
+                "create"
+              ],
+              [
+                "workflow",
+                "run"
+              ]
+            ]
+          },
+          {
+            "kind": "tool",
+            "names": [
+              "Artifact"
+            ],
+            "unless_input": {
+              "action": [
+                "read",
+                "list",
+                "quickstart",
+                "open"
+              ]
+            }
+          }
+        ]
+      },
+      "reason": "Pushing, merging, pulling, or publishing needs the user's explicit authorization naming the target.",
+      "examples": {
+        "hit": [
+          "git --git-dir=.git push",
+          "git push origin +HEAD",
+          "git pull",
+          "git rebase develop",
+          "gh pr merge 12",
+          "Artifact publish"
+        ],
+        "miss": [
+          "git fetch",
+          "git log origin/develop",
+          "Artifact read"
+        ]
+      }
+    },
+    {
+      "id": "git-destructive",
+      "decision": "ask",
+      "matrix_action": "Destructive Git operations",
+      "match": {
+        "kind": "shell",
+        "any": [
+          {
+            "program": "git",
+            "subcommand": [
+              "reset"
+            ],
+            "has_flag": [
+              "--hard",
+              "--merge",
+              "--keep"
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "clean",
+              "restore",
+              "filter-branch",
+              "filter-repo"
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "checkout"
+            ],
+            "lacks_flag": [
+              "-b",
+              "-B",
+              "--orphan"
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "reflog"
+            ],
+            "args_prefix_any": [
+              [
+                "expire"
+              ],
+              [
+                "delete"
+              ]
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "gc"
+            ],
+            "has_flag": [
+              "--prune=now",
+              "--prune=all"
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "branch"
+            ],
+            "has_flag": [
+              "-d",
+              "-D",
+              "--delete",
+              "-f",
+              "--force",
+              "-m",
+              "-M"
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "stash"
+            ],
+            "args_prefix_any": [
+              [
+                "drop"
+              ],
+              [
+                "clear"
+              ]
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "worktree"
+            ],
+            "args_prefix_any": [
+              [
+                "remove"
+              ],
+              [
+                "prune"
+              ]
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "tag"
+            ],
+            "has_flag": [
+              "-d",
+              "--delete",
+              "-f",
+              "--force"
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "update-ref"
+            ],
+            "has_flag": [
+              "-d"
+            ]
+          }
+        ]
+      },
+      "reason": "This git command can discard work. It needs the user's explicit authorization; the prompt reports whether the tree has uncommitted changes.",
+      "context": "dirty_tree_status",
+      "examples": {
+        "hit": [
+          "git reset --hard HEAD~1",
+          "git checkout develop",
+          "git checkout -- a.txt",
+          "git clean -fd",
+          "git branch -D old",
+          "git stash drop",
+          "git -C tools/example restore ."
+        ],
+        "miss": [
+          "git switch develop",
+          "git checkout -b feature",
+          "git reset HEAD a.txt",
+          "git stash",
+          "git branch --list",
+          "git reflog"
+        ]
+      }
+    },
+    {
+      "id": "paid-or-remote-agent",
+      "decision": "ask",
+      "matrix_action": "Make purchases, consume paid resources materially, or mutate production/customer data",
+      "match": {
+        "kind": "tool",
+        "names": [
+          "Workflow",
+          "RemoteTrigger",
+          "CronCreate"
+        ]
+      },
+      "reason": "This starts paid or cloud agent work. It needs the user's explicit authorization.",
+      "examples": {
+        "hit": [
+          "Workflow",
+          "CronCreate"
+        ],
+        "miss": [
+          "Agent",
+          "Read"
+        ]
+      }
+    },
+    {
+      "id": "external-record",
+      "decision": "ask",
+      "matrix_action": "Create or modify a PR, Jira issue, Confluence page, Airtable record, email, or chat message",
+      "codex_prefixes": [
+        [
+          "acli",
+          "jira",
+          "workitem",
+          [
+            "create",
+            "edit",
+            "transition",
+            "comment",
+            "assign"
+          ]
+        ],
+        [
+          "acli",
+          "confluence",
+          "page",
+          [
+            "create",
+            "update"
+          ]
+        ]
+      ],
+      "match": {
+        "kind": "any",
+        "any": [
+          {
+            "kind": "shell",
+            "program": "gh",
+            "args_prefix_any": [
+              [
+                "pr",
+                "create"
+              ],
+              [
+                "pr",
+                "edit"
+              ],
+              [
+                "pr",
+                "comment"
+              ],
+              [
+                "pr",
+                "review"
+              ],
+              [
+                "pr",
+                "close"
+              ],
+              [
+                "pr",
+                "reopen"
+              ],
+              [
+                "pr",
+                "ready"
+              ],
+              [
+                "issue",
+                "create"
+              ],
+              [
+                "issue",
+                "edit"
+              ],
+              [
+                "issue",
+                "comment"
+              ],
+              [
+                "issue",
+                "close"
+              ],
+              [
+                "issue",
+                "reopen"
+              ],
+              [
+                "issue",
+                "delete"
+              ],
+              [
+                "gist",
+                "create"
+              ],
+              [
+                "label",
+                "create"
+              ]
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": "gh",
+            "args_prefix": [
+              "api"
+            ],
+            "any_of": [
+              {
+                "flag_value": {
+                  "-X": "^(?!GET$).+",
+                  "--method": "^(?!GET$).+"
+                }
+              },
+              {
+                "has_flag": [
+                  "-f",
+                  "-F",
+                  "--field",
+                  "--raw-field",
+                  "--input"
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": "acli",
+            "contains_arg_regex": "^(create|edit|update|transition|comment|assign|delete|move|archive)$"
+          },
+          {
+            "kind": "mcp_verb",
+            "servers": [
+              "gmail",
+              "atlassian",
+              "jira",
+              "confluence",
+              "airtable",
+              "slack"
+            ],
+            "verbs": "write_verbs"
+          }
+        ]
+      },
+      "reason": "This writes to a PR, issue, page, record, email, or chat. Prepare the content and get the user's explicit authorization for this target.",
+      "examples": {
+        "hit": [
+          "gh pr create --fill",
+          "gh api repos/x/y/issues -f title=t",
+          "gh api -X PATCH repos/x/y",
+          "acli jira workitem transition PROJ-1",
+          "mcp__slack__send_message"
+        ],
+        "miss": [
+          "gh pr view 12",
+          "gh api repos/example/x/contents/README.md",
+          "acli jira workitem view PROJ-1",
+          "mcp__slack__search_threads"
+        ]
+      }
+    },
+    {
+      "id": "external-other",
+      "decision": "ask",
+      "matrix_action": "Write to any other external service, API, or connector",
+      "match": {
+        "kind": "any",
+        "any": [
+          {
+            "kind": "shell",
+            "program": "curl",
+            "non_loopback_url": true,
+            "any_of": [
+              {
+                "has_flag": [
+                  "-d",
+                  "--data",
+                  "--data-raw",
+                  "--data-binary",
+                  "--data-urlencode",
+                  "--json",
+                  "-F",
+                  "--form",
+                  "--form-string",
+                  "-T",
+                  "--upload-file"
+                ]
+              },
+              {
+                "flag_value": {
+                  "-X": "^(POST|PUT|PATCH|DELETE)$",
+                  "--request": "^(POST|PUT|PATCH|DELETE)$"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": "wget",
+            "non_loopback_url": true,
+            "has_flag": [
+              "--post-data",
+              "--post-file",
+              "--method",
+              "--body-data",
+              "--body-file"
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": [
+              "http",
+              "https",
+              "xh"
+            ],
+            "non_loopback_url": true,
+            "contains_arg_regex": "^(POST|PUT|PATCH|DELETE)$"
+          },
+          {
+            "kind": "mcp_verb",
+            "servers": "any_other",
+            "verbs": "write_verbs"
+          },
+          {
+            "kind": "tool",
+            "names": [
+              "mcp__Claude_Browser__form_input",
+              "mcp__Claude_Browser__javascript_tool"
+            ]
+          },
+          {
+            "kind": "tool",
+            "names": [
+              "ArtifactData"
+            ],
+            "unless_input": {
+              "action": [
+                "get",
+                "list",
+                "query"
+              ]
+            }
+          },
+          {
+            "kind": "tool",
+            "names": [
+              "ArtifactComments"
+            ],
+            "unless_input": {
+              "action": [
+                "list",
+                "read",
+                "get",
+                "watch",
+                "unwatch"
+              ]
+            }
+          }
+        ]
+      },
+      "reason": "This sends data to an external service. Prepare the content, verify the destination, and get the user's explicit authorization.",
+      "examples": {
+        "hit": [
+          "curl -X POST https://api.example.com/x -d @a.json",
+          "curl --json '{}' https://hooks.example.com",
+          "mcp__example-board__update_board"
+        ],
+        "miss": [
+          "curl -s https://api.github.com/zen",
+          "curl -X POST http://127.0.0.1:5178/api/run-check",
+          "mcp__example-board__search_boards"
+        ]
+      }
+    },
+    {
+      "id": "delete",
+      "decision": "ask",
+      "matrix_action": "Delete material or hard-to-recover files, branches, records, pages, or remote resources",
+      "codex_prefixes": [
+        [
+          "rm",
+          [
+            "-r",
+            "-R",
+            "-rf",
+            "-fr",
+            "-Rf",
+            "-fR",
+            "--recursive"
+          ]
+        ]
+      ],
+      "match": {
+        "kind": "any",
+        "any": [
+          {
+            "kind": "shell",
+            "program": "rm",
+            "any_of": [
+              {
+                "has_flag_char": [
+                  "r",
+                  "R"
+                ]
+              },
+              {
+                "has_flag": [
+                  "--recursive"
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": "find",
+            "any_of": [
+              {
+                "has_flag": [
+                  "-delete"
+                ]
+              },
+              {
+                "contains_arg_regex": "^(rm|unlink|shred)$"
+              }
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": [
+              "shred",
+              "srm"
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": "trash",
+            "contains_arg_regex": "^-[a-z]*e"
+          },
+          {
+            "kind": "mcp_verb",
+            "servers": "any",
+            "verbs": "delete_verbs"
+          },
+          {
+            "kind": "shell",
+            "program": "acli",
+            "contains_arg_regex": "^delete$"
+          }
+        ]
+      },
+      "reason": "This deletes material that may be hard to recover. Resolve the exact targets and get the user's explicit authorization.",
+      "examples": {
+        "hit": [
+          "rm -rf build/",
+          "rm -R out",
+          "find src -name '*.tmp' -delete",
+          "find . -exec rm {} +",
+          "mcp__example-drive__trash_file"
+        ],
+        "miss": [
+          "rm probe.txt",
+          "rmdir empty_dir",
+          "find . -name '*.tmp'"
+        ]
+      }
+    },
+    {
+      "id": "machine-change",
+      "decision": "ask",
+      "matrix_action": "Install machine-wide software, change accounts, permissions, credentials, or client configuration",
+      "codex_prefixes": [
+        [
+          "npm",
+          [
+            "install",
+            "i",
+            "uninstall"
+          ],
+          [
+            "-g",
+            "--global"
+          ]
+        ],
+        [
+          "pnpm",
+          [
+            "add",
+            "remove"
+          ],
+          [
+            "-g",
+            "--global"
+          ]
+        ],
+        [
+          "yarn",
+          "global"
+        ]
+      ],
+      "match": {
+        "kind": "shell",
+        "any": [
+          {
+            "program": "sudo"
+          },
+          {
+            "program": "brew",
+            "subcommand": [
+              "install",
+              "upgrade",
+              "uninstall",
+              "reinstall",
+              "tap",
+              "link",
+              "unlink",
+              "services"
+            ]
+          },
+          {
+            "program": [
+              "npm",
+              "pnpm",
+              "yarn"
+            ],
+            "has_flag": [
+              "-g",
+              "--global"
+            ]
+          },
+          {
+            "program": [
+              "pip",
+              "pip3"
+            ],
+            "subcommand": [
+              "install",
+              "uninstall"
+            ],
+            "outside_venv": true
+          },
+          {
+            "program": [
+              "python",
+              "python3"
+            ],
+            "args_prefix": [
+              "-m",
+              "pip"
+            ],
+            "contains_arg_regex": "^(install|uninstall)$",
+            "outside_venv": true
+          },
+          {
+            "program": [
+              "pipx",
+              "gem",
+              "cargo",
+              "go"
+            ],
+            "subcommand": [
+              "install",
+              "uninstall"
+            ]
+          },
+          {
+            "program": "defaults",
+            "subcommand": [
+              "write",
+              "delete"
+            ]
+          },
+          {
+            "program": "launchctl",
+            "subcommand": [
+              "load",
+              "unload",
+              "bootstrap",
+              "bootout",
+              "enable",
+              "disable"
+            ]
+          },
+          {
+            "program": [
+              "chmod",
+              "chown",
+              "chflags"
+            ],
+            "any_operand_outside_repo": true
+          },
+          {
+            "program": [
+              "gh",
+              "acli",
+              "codex",
+              "claude"
+            ],
+            "args_prefix_any": [
+              [
+                "auth",
+                "login"
+              ],
+              [
+                "auth",
+                "logout"
+              ],
+              [
+                "auth",
+                "refresh"
+              ],
+              [
+                "auth",
+                "switch"
+              ],
+              [
+                "auth",
+                "setup-git"
+              ],
+              [
+                "login"
+              ],
+              [
+                "logout"
+              ]
+            ]
+          },
+          {
+            "program": "git",
+            "subcommand": [
+              "config"
+            ],
+            "has_flag": [
+              "--global",
+              "--system"
+            ],
+            "lacks_flag": [
+              "--get",
+              "--list",
+              "-l",
+              "--get-regexp",
+              "--show-origin"
+            ]
+          }
+        ]
+      },
+      "reason": "This changes the machine, an account, or credentials. It needs the user's explicit authorization.",
+      "examples": {
+        "hit": [
+          "sudo ls",
+          "brew install jq",
+          "npm install -g x",
+          "pip install requests",
+          "gh auth login",
+          "git config --global user.name x",
+          "chmod 600 ~/.ssh/id_x"
+        ],
+        "miss": [
+          "npm install",
+          "brew list",
+          "pip install -r requirements.txt  # inside .venv",
+          "git config --global --get user.name",
+          "chmod +x tools/example/Tools~/ai/x.sh"
+        ]
+      }
+    },
+    {
+      "id": "client-config",
+      "decision": "ask",
+      "matrix_action": "Install machine-wide software, change accounts, permissions, credentials, or client configuration",
+      "match": {
+        "kind": "write_path",
+        "path_set": "client_config",
+        "include_shell_writers": true
+      },
+      "reason": "This changes AI client configuration or a governance source. It needs the user's explicit authorization, so an agent cannot weaken its own guardrails.",
+      "examples": {
+        "hit": [
+          "Edit .claude/settings.local.json",
+          "Write tools/engineering-support-kit/governance/policy.json",
+          "echo x >> .git/info/exclude",
+          "cp a.json ~/.claude/settings.json"
+        ],
+        "miss": [
+          "Read .claude/settings.json",
+          "Edit tools/other_script.py"
+        ]
+      }
+    },
+    {
+      "id": "download",
+      "decision": "ask",
+      "platform_rule": "Downloading any file requires explicit permission (Claude platform rule, authority level 1).",
+      "matrix_action": null,
+      "match": {
+        "kind": "any",
+        "any": [
+          {
+            "kind": "tool",
+            "names": [
+              "mcp__example-mail__download_attachment",
+              "mcp__example-drive__download_file_content"
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": "curl",
+            "non_loopback_url": true,
+            "has_flag": [
+              "-o",
+              "-O",
+              "--output",
+              "--remote-name",
+              "--remote-name-all"
+            ]
+          },
+          {
+            "kind": "shell",
+            "program": "curl",
+            "non_loopback_url": true,
+            "output_redirect": true
+          },
+          {
+            "kind": "shell",
+            "program": "wget",
+            "non_loopback_url": true
+          }
+        ]
+      },
+      "reason": "This downloads a file. Name the file, source, and size, and get the user's permission.",
+      "examples": {
+        "hit": [
+          "curl -LO https://example.com/x.zip",
+          "curl https://example.com/x > x.zip",
+          "wget https://example.com/x.zip"
+        ],
+        "miss": [
+          "curl -s https://api.github.com/zen",
+          "gh repo clone example/x",
+          "git clone --depth 1 https://github.com/example/x"
+        ]
+      }
+    },
+    {
+      "id": "overwrite-unseen",
+      "decision": "ask",
+      "matrix_action": "Create or edit local project files",
+      "control": "Preserve unrelated work.",
+      "match": {
+        "kind": "whole_file_overwrite",
+        "requires_seen_list": true,
+        "new_files": "silent"
+      },
+      "reason": "This replaces an existing file the session has not read. Read it first, or confirm the overwrite.",
+      "examples": {
+        "hit": [
+          "Write tools/example/X.md  # exists, unseen",
+          "cat > notes.md <<EOF  # exists, unseen",
+          "cp other.md notes.md  # exists, unseen"
+        ],
+        "miss": [
+          "Write new_file.md  # does not exist",
+          "Write tools/example/X.md  # read earlier this session",
+          "echo x >> log.txt"
+        ]
+      }
+    },
+    {
+      "id": "unreviewed-tool",
+      "decision": "ask",
+      "matrix_action": null,
+      "match": {
+        "kind": "not_allowlisted"
+      },
+      "reason": "This tool has not been reviewed for the governance hook. Approve this call, then add the tool to the allowlist or a rule.",
+      "examples": {
+        "hit": [
+          "mcp__new-server__do_thing",
+          "mcp__Claude_Browser__computer"
+        ],
+        "miss": [
+          "Read",
+          "mcp__example-drive__search_files"
+        ]
+      }
+    }
+  ],
+  "mcp": {
+    "name_pattern": "^mcp__(?P<server>[^_].*?)__(?P<tool>.+)$",
+    "verb_from": "first token of the tool name split on _ or camelCase",
+    "local_servers": [],
+    "local_servers_note": "Servers that run on this machine. A rule with servers 'any_other' skips them, so list local servers whose write verbs are not external writes.",
+    "write_verbs": [
+      "write",
+      "send",
+      "reply",
+      "forward",
+      "create",
+      "update",
+      "edit",
+      "comment",
+      "transition",
+      "batch",
+      "share",
+      "post",
+      "publish",
+      "add",
+      "set",
+      "apply",
+      "label",
+      "unlabel",
+      "mark",
+      "unmark",
+      "move",
+      "copy",
+      "import",
+      "upload",
+      "request",
+      "certify",
+      "uncertify",
+      "assign",
+      "restore",
+      "follow"
+    ],
+    "delete_verbs": [
+      "delete",
+      "trash",
+      "untrash",
+      "remove",
+      "archive",
+      "purge"
+    ],
+    "read_verbs": [
+      "guide",
+      "get",
+      "list",
+      "search",
+      "read",
+      "query",
+      "find",
+      "fetch",
+      "view",
+      "show",
+      "status",
+      "describe",
+      "who",
+      "export",
+      "download",
+      "preview"
+    ]
+  },
+  "allowlist": {
+    "tools": [
+      "Read",
+      "Grep",
+      "Glob",
+      "LS",
+      "ToolSearch",
+      "Skill",
+      "AskUserQuestion",
+      "Agent",
+      "SendMessage",
+      "TaskStop",
+      "ListAgents",
+      "SendUserFile",
+      "WebSearch",
+      "WebFetch",
+      "Edit",
+      "Write",
+      "NotebookEdit",
+      "Bash",
+      "Monitor",
+      "PowerShell",
+      "TodoWrite",
+      "EnterPlanMode",
+      "ExitPlanMode",
+      "EnterWorktree",
+      "ExitWorktree",
+      "ScheduleWakeup",
+      "CronList",
+      "CronDelete",
+      "ListMcpResourcesTool",
+      "ReadMcpResourceTool",
+      "ReadMcpResourceDirTool",
+      "ArtifactComments",
+      "ArtifactData",
+      "Artifact"
+    ],
+    "tool_prefixes": [],
+    "browser_reads": [
+      "mcp__Claude_Browser__navigate",
+      "mcp__Claude_Browser__read_page",
+      "mcp__Claude_Browser__get_page_text",
+      "mcp__Claude_Browser__find",
+      "mcp__Claude_Browser__tabs_context",
+      "mcp__Claude_Browser__tabs_create",
+      "mcp__Claude_Browser__tabs_select",
+      "mcp__Claude_Browser__tabs_close",
+      "mcp__Claude_Browser__read_console_messages",
+      "mcp__Claude_Browser__read_network_requests",
+      "mcp__Claude_Browser__resize_window",
+      "mcp__Claude_Browser__preview_list",
+      "mcp__Claude_Browser__preview_logs"
+    ],
+    "connector_read_verbs": "read_verbs",
+    "notes": "Allowlisting only stops the unreviewed-tool rule from firing; every allowlisted tool still passes through the other rules first. Every allowlist change needs an example."
+  }
+}

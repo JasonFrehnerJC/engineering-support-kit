@@ -2,6 +2,13 @@
 
 ## 0.1.0-dev
 
+- Added an opt-in governance policy hook ported from a consuming project: a
+  policy engine, a fail-closed Claude Code adapter, an audit summary, and an
+  example policy under `governance/`, with Decision 0003. The policy is always
+  consumer-owned (no default); project values (paired suffixes, nested
+  repositories, local servers) moved into policy fields, and state and
+  environment names are kit-neutral. Decisions matched the source engine on all
+  266 of its fixtures. The Codex adapter is not included.
 - Added generic workflow tools ported from a consuming project, each with tests:
   a review loop guard, merge-marker, branch-name, and diff-scope git helpers,
   a session prompt contract validator, and a window-over-window session
