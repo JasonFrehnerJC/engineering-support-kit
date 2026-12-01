@@ -3,6 +3,11 @@
 Three small, read-only checks. Each is one standard-library file that needs
 `git` where noted and never changes the repository.
 
+## Requirements
+
+- Python 3.9 or later and `git` (the merge-marker and diff-scope tools run `git`;
+  the branch-name check does not). Standard library only. No network access.
+
 ## Merge marker check
 
 `scripts/merge_marker_check.py` finds unresolved conflict markers.
@@ -53,3 +58,9 @@ match wins, each a name and a regular expression over the path:
 
 Binary files count as one file with zero added and removed lines. The tool
 reports size only; it does not say whether a diff is too large.
+
+## What they cannot prove
+
+The merge-marker check finds marker lines, not whether a resolution is correct.
+The branch-name check enforces only the rules you give it. The diff-scope
+summary reports size and mix, not whether a change is too large.

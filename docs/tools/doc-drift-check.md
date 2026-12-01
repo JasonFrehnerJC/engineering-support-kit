@@ -12,6 +12,11 @@ It uses two inputs you own:
 - a **drift config** (`--config`), which says how to categorize paths, where each
   owner's documents live, and which warnings to raise.
 
+## Requirements
+
+- Python 3.9 or later. Standard library only. No network access.
+- `git`, and a valid project contract (see the project contract template).
+
 ## Usage
 
 ```bash

@@ -50,9 +50,11 @@ python3 tools/engineering-support-kit/scripts/support-kit \
 
 ## Offline Document Tools
 
-Each tool works without the project contract, and none holds credentials.
-Each is one self-contained file except the downloader, which uses the
-converter beside it. Use them from the mounted kit, or copy a single
+Each tool works without the project contract, except the doc drift check, which
+reads the contract's ownership rules; none holds credentials. Each is one
+self-contained file except the downloader, which uses the converter beside it,
+and the template conformance scan, which needs the heading-check library
+beside it. Use them from the mounted kit, or copy a single
 file and record the kit commit it came from.
 
 | Tool | File | Needs | Guide |
@@ -75,13 +77,26 @@ file and record the kit commit it came from.
 
 Keep project-specific values in the host that calls them: the converter's
 table signatures and text-only link rules, the renderer's `TaskTableSpec`,
-publishing and page IDs, the heading rules for each document type, style-check families and marker vocabulary, template families and their required headings, rollup
-configs and presets, branch-name prefixes, diff bucket rules, diagram
-manifests, and root-relative path prefixes. The
-downloader and Miro helper reach Confluence and Miro only through the user's
-own `acli` sign-in or an agent's connector; the kit holds no credentials. When
-adopting a tool, select a known kit revision and keep the host's previous route
-until output parity and rollback have been verified.
+publishing and page IDs, the heading rules for each document type, style-check
+families and marker vocabulary, template families and their required headings,
+drift-check categories and rules, rollup configs and presets, branch-name
+prefixes, diff bucket rules, diagram manifests, and root-relative path
+prefixes. The downloader and Miro helper reach Confluence and Miro only through
+the user's own `acli` sign-in or an agent's connector; the kit holds no
+credentials. When adopting a tool, select a known kit revision and keep the
+host's previous route until output parity and rollback have been verified.
+
+## Governance Policy Hook And Session Support
+
+Two larger, opt-in packages have their own guides. Neither is installed for you.
+
+- **Governance policy hook** ([governance/README.md](../governance/README.md)):
+  checks agent tool calls against a policy your project owns, for Claude Code
+  and Codex. You review and add the hook to your client settings yourself, and
+  it blocks every call until you give it a valid policy.
+- **Session support** ([session_support/README.md](../session_support/README.md)):
+  local monitoring, reports, and a window-over-window retrospective for Codex,
+  Claude Code, Gemini CLI, and Junie, configured by a project file you copy.
 
 ## Client Adapters
 

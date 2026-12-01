@@ -335,6 +335,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     policy_path = os.environ.get(gp.POLICY_ENV)
     if args[:1] == ["--policy"] and len(args) >= 2:
         policy_path, args = args[1], args[2:]
+    if args[:1] in (["-h"], ["--help"]):
+        print((__doc__ or "").strip())
+        return 0
     mode = args[0] if args else ""
     if mode not in ("--pre", "--post"):
         print("usage: governance_codex_hook.py [--policy PATH] --pre|--post < event.json", file=sys.stderr)

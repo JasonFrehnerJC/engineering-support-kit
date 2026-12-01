@@ -8,6 +8,10 @@ match in each document, resolves it against the repository root, and reports the
 ones that are missing. There is no default pattern, because a guess would flag
 URLs and prose.
 
+## Requirements
+
+- Python 3.9 or later. Standard library only. No network access.
+
 ## Usage
 
 ```bash

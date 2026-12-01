@@ -74,7 +74,9 @@ updates, and rollback. Session support is documented in
 
 ## Tool Guides
 
-These tools also work on their own, without a project contract:
+Most of these tools work on their own, without a project contract. The doc
+drift check reads the contract's ownership rules, and the governance hook needs
+a policy file your project owns.
 
 - [Confluence export converter](docs/tools/confluence-export-converter.md):
   Confluence page exports to Markdown.

@@ -34,3 +34,9 @@ use the project's `owner.lookup` or your own helper to find it.
 
 The four modes and their defaults are constants at the top of the file. Change
 them in your copy if your team uses other modes.
+
+## What it cannot prove
+
+Validation checks that a contract is complete and specific, not that the goal is
+right, the owner is correct, or the stopping point is achievable. Mode guessing
+in `from-text` is a convenience; review the draft before using it.

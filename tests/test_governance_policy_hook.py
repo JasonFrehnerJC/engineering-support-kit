@@ -249,5 +249,16 @@ class ClaudeHookPolicySelectionTests(HookCase):
         self.assertEqual("", self.run_main(["--policy", str(custom), "--pre"], event)[1])
 
 
+class HookHelpTests(unittest.TestCase):
+    def test_help_prints_usage_and_exits_zero_while_no_arguments_still_fail(self) -> None:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(0, HOOK.main(["--help"]))
+            self.assertEqual(0, HOOK.main(["-h"]))
+            self.assertEqual(2, HOOK.main([]))
+        self.assertIn("hook adapter", out.getvalue())
+        self.assertIn("usage:", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
