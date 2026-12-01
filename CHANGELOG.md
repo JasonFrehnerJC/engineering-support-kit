@@ -2,6 +2,12 @@
 
 ## 0.1.0-dev
 
+- Added a branch cleanup advisor ported from a consuming project: it reports
+  merged, diverged, and stale local and remote branches and prints the delete
+  commands without running them. Protected names and prefixes and the base
+  branch fallbacks are options with neutral defaults. The port no longer
+  suggests `git push origin --delete origin`, which the source did in any clone
+  with `origin/HEAD` because git shortens that ref to the remote's name.
 - Session reports now include usage by session type: primary, delegated
   (sub-agent), and unknown/legacy sessions with a combined total, counting turns
   that forked sub-agent rollouts inherit from their parent once. Codex turns

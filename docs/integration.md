@@ -66,6 +66,7 @@ file and record the kit commit it came from.
 | Mermaid diagram export | `scripts/diagram_export.py` | `mmdc` for rendering | [Guide](tools/diagram-export.md) |
 | Review loop guard | `scripts/review_loop_guard.py` | Standard library, `git` | [Guide](tools/review-loop-guard.md) |
 | Merge marker, branch name, diff scope | `scripts/merge_marker_check.py`, `branch_name_check.py`, `diff_scope_summary.py` | Standard library, `git` | [Guide](tools/git-helpers.md) |
+| Branch cleanup advisor | `scripts/branch_cleanup_advisor.py` | Standard library, `git` | [Guide](tools/branch-cleanup-advisor.md) |
 | Session prompt contract | `scripts/session_prompt_contract.py` | Standard library | [Guide](tools/session-prompt-contract.md) |
 
 Keep project-specific values in the host that calls them: the converter's

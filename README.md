@@ -26,8 +26,8 @@ constraints, or current state.
   tools that call a user-installed command: a Confluence page-tree downloader
   (Atlassian CLI) and a Mermaid diagram exporter (`mmdc`);
 - workflow checks: a review loop guard that bounds review and fix cycles, git
-  helpers (merge markers, branch names, diff scope), and a session prompt
-  contract validator;
+  helpers (merge markers, branch names, diff scope, branch cleanup), and a
+  session prompt contract validator;
 - an opt-in governance policy hook for Claude Code and Codex (consumer-owned
   policy, deny or ask only, redacted audit log) with an example policy (see
   [Decision 0003](docs/decisions/0003-governance-policy-hook.md));
@@ -92,6 +92,8 @@ These tools also work on their own, without a project contract:
   cycles bounded by one recorded contract.
 - [Git helpers](docs/tools/git-helpers.md): merge-marker, branch-name, and
   diff-scope checks.
+- [Branch cleanup advisor](docs/tools/branch-cleanup-advisor.md): suggest merged
+  and stale branches to delete, without deleting.
 - [Governance policy hook](governance/README.md): check tool calls against a
   policy your project owns.
 - [Session prompt contract](docs/tools/session-prompt-contract.md): scope a

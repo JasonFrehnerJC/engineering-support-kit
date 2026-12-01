@@ -186,6 +186,12 @@
       "kind": "deterministic",
       "implementation": "governance/governance_codex_rules.py",
       "human_judgment": "Whether the generated Codex rules file enters the project."
+    },
+    {
+      "id": "git.branch_cleanup",
+      "kind": "deterministic",
+      "implementation": "scripts/branch_cleanup_advisor.py",
+      "human_judgment": "Which suggested branches are really obsolete and whether to run each command."
     }
   ]
 }
