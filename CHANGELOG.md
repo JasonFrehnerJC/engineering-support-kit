@@ -2,6 +2,11 @@
 
 ## 0.1.0-dev
 
+- Added a warning-only document style check ported from a consuming project:
+  status-marker format, mixed marker styles, and duplicate `##` headings in
+  Markdown task lists. Document families, the status emoji vocabulary, and the
+  markers to flag come from an optional JSON config; `--fail-on-warnings` is
+  new. Output matched the source byte for byte on 45 real documents.
 - Added a branch cleanup advisor ported from a consuming project: it reports
   merged, diverged, and stale local and remote branches and prints the delete
   commands without running them. Protected names and prefixes and the base

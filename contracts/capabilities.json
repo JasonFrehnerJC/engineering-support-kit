@@ -192,6 +192,12 @@
       "kind": "deterministic",
       "implementation": "scripts/branch_cleanup_advisor.py",
       "human_judgment": "Which suggested branches are really obsolete and whether to run each command."
+    },
+    {
+      "id": "docs.style",
+      "kind": "deterministic",
+      "implementation": "scripts/doc_style_check.py",
+      "human_judgment": "Which documents belong to a family, which markers the project allows, and whether to fix a warning."
     }
   ]
 }

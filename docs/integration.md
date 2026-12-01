@@ -60,6 +60,7 @@ file and record the kit commit it came from.
 | Confluence export → Markdown | `scripts/convert_confluence_export.py` | Standard library | [Guide](tools/confluence-export-converter.md) |
 | Markdown → Confluence storage | `scripts/markdown_to_confluence_storage.py` | `Markdown==3.8.2` | [Guide](tools/confluence-storage-renderer.md) |
 | Template heading checks | `scripts/template_heading_layout.py` | Standard library | [Guide](tools/template-heading-checks.md) |
+| Document style check | `scripts/doc_style_check.py` | Standard library | [Guide](tools/doc-style-check.md) |
 | Confluence page tree → Markdown | `scripts/download_confluence_children.py` (+ the converter) | Atlassian CLI `acli`, signed in | [Guide](tools/confluence-page-tree-downloader.md) |
 | Markdown rollup | `scripts/markdown_rollup.py` | Standard library | [Guide](tools/markdown-rollup.md) |
 | Mermaid ↔ Miro binding | `scripts/miro_mermaid_helper.py` | Standard library; an agent with Miro's connector | [Guide](tools/miro-mermaid-helper.md) |
@@ -71,7 +72,7 @@ file and record the kit commit it came from.
 
 Keep project-specific values in the host that calls them: the converter's
 table signatures and text-only link rules, the renderer's `TaskTableSpec`,
-publishing and page IDs, the heading rules for each document type, rollup
+publishing and page IDs, the heading rules for each document type, style-check families and marker vocabulary, rollup
 configs and presets, branch-name prefixes, diff bucket rules, diagram
 manifests, and root-relative path prefixes. The
 downloader and Miro helper reach Confluence and Miro only through the user's

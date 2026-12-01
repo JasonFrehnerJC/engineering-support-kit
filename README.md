@@ -22,9 +22,10 @@ constraints, or current state.
   retrospective;
 - document tools: a Confluence export converter, a Markdown to Confluence
   storage renderer (optional `Markdown` dependency), read-only template heading
-  checks, a Markdown rollup builder, a Mermaid ↔ Miro binding helper, and two
-  tools that call a user-installed command: a Confluence page-tree downloader
-  (Atlassian CLI) and a Mermaid diagram exporter (`mmdc`);
+  checks, a warning-only task-list style check, a Markdown rollup builder, a
+  Mermaid ↔ Miro binding helper, and two tools that call a user-installed
+  command: a Confluence page-tree downloader (Atlassian CLI) and a Mermaid
+  diagram exporter (`mmdc`);
 - workflow checks: a review loop guard that bounds review and fix cycles, git
   helpers (merge markers, branch names, diff scope, branch cleanup), and a
   session prompt contract validator;
@@ -88,6 +89,8 @@ These tools also work on their own, without a project contract:
   diagrams in Markdown to Miro boards.
 - [Mermaid diagram export](docs/tools/diagram-export.md): render titled
   Mermaid diagrams to SVG and PNG.
+- [Document style check](docs/tools/doc-style-check.md): warning-only checks of
+  task-list Markdown (marker format, mixed styles, duplicate headings).
 - [Review loop guard](docs/tools/review-loop-guard.md): keep review and fix
   cycles bounded by one recorded contract.
 - [Git helpers](docs/tools/git-helpers.md): merge-marker, branch-name, and
