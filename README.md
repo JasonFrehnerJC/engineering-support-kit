@@ -22,10 +22,10 @@ constraints, or current state.
   retrospective;
 - document tools: a Confluence export converter, a Markdown to Confluence
   storage renderer (optional `Markdown` dependency), read-only template heading
-  checks, a warning-only task-list style check, a Markdown rollup builder, a
-  Mermaid ↔ Miro binding helper, and two tools that call a user-installed
-  command: a Confluence page-tree downloader (Atlassian CLI) and a Mermaid
-  diagram exporter (`mmdc`);
+  checks and a config-driven template conformance scan, a warning-only
+  task-list style check, a Markdown rollup builder, a Mermaid ↔ Miro binding
+  helper, and two tools that call a user-installed command: a Confluence
+  page-tree downloader (Atlassian CLI) and a Mermaid diagram exporter (`mmdc`);
 - workflow checks: a review loop guard that bounds review and fix cycles, git
   helpers (merge markers, branch names, diff scope, branch cleanup), and a
   session prompt contract validator;
@@ -81,6 +81,8 @@ These tools also work on their own, without a project contract:
   Markdown to Confluence storage format.
 - [Template heading checks](docs/tools/template-heading-checks.md): read-only
   checks of a document's headings against template rules.
+- [Template conformance check](docs/tools/template-conformance-check.md): scan
+  documents against their templates' heading rules, by family.
 - [Confluence page-tree downloader](docs/tools/confluence-page-tree-downloader.md):
   a page's children to Markdown through the Atlassian CLI.
 - [Markdown rollup builder](docs/tools/markdown-rollup.md): one document from

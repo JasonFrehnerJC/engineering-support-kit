@@ -94,4 +94,6 @@ check_heading_layout(
 
 ## Related
 
+- [Template conformance check](template-conformance-check.md): scans files and
+  reports these checks per document family.
 - Tests: `tests/test_template_heading_layout.py` in the kit.

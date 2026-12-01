@@ -198,6 +198,12 @@
       "kind": "deterministic",
       "implementation": "scripts/doc_style_check.py",
       "human_judgment": "Which documents belong to a family, which markers the project allows, and whether to fix a warning."
+    },
+    {
+      "id": "docs.template_conformance",
+      "kind": "deterministic",
+      "implementation": "scripts/template_conformance_check.py",
+      "human_judgment": "Which documents belong to a family, what each template requires, and whether to fix a warning."
     }
   ]
 }

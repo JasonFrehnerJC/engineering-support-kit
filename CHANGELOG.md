@@ -2,6 +2,12 @@
 
 ## 0.1.0-dev
 
+- Added a read-only template conformance scan ported from a consuming project:
+  it applies the kit's template heading checks to files, by document family,
+  with filename rules, template and instance checks, strict mode, and a
+  Markdown report. Families, headings, labels, and skip patterns come from a
+  JSON config. Output and exit codes matched the source on 8 scenarios and 59
+  real documents. The source's heading fixer is not included.
 - Added a warning-only document style check ported from a consuming project:
   status-marker format, mixed marker styles, and duplicate `##` headings in
   Markdown task lists. Document families, the status emoji vocabulary, and the
