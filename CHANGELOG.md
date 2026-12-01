@@ -2,6 +2,14 @@
 
 ## 0.1.0-dev
 
+- Added two documentation checks ported from a consuming project. The cited-paths
+  check reports files cited in documents that no longer exist, with skip words
+  and a skip marker; its output matched the source byte for byte on 43 real
+  documents and crafted failure cases. The doc drift check warns when changed
+  code lacks its owner's documentation update, using the project contract for
+  ownership and a drift config for categories and rules; 19 of 20 scenario
+  comparisons matched the source, the difference being an omitted empty heading.
+  Ownership matching differs by design (whole words, ambiguity reported).
 - Added a read-only template conformance scan ported from a consuming project:
   it applies the kit's template heading checks to files, by document family,
   with filename rules, template and instance checks, strict mode, and a

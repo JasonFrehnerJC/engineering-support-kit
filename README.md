@@ -23,9 +23,10 @@ constraints, or current state.
 - document tools: a Confluence export converter, a Markdown to Confluence
   storage renderer (optional `Markdown` dependency), read-only template heading
   checks and a config-driven template conformance scan, a warning-only
-  task-list style check, a Markdown rollup builder, a Mermaid ↔ Miro binding
-  helper, and two tools that call a user-installed command: a Confluence
-  page-tree downloader (Atlassian CLI) and a Mermaid diagram exporter (`mmdc`);
+  task-list style check, a cited-paths check, a doc drift check, a Markdown
+  rollup builder, a Mermaid ↔ Miro binding helper, and two tools that call a
+  user-installed command: a Confluence page-tree downloader (Atlassian CLI) and
+  a Mermaid diagram exporter (`mmdc`);
 - workflow checks: a review loop guard that bounds review and fix cycles, git
   helpers (merge markers, branch names, diff scope, branch cleanup), and a
   session prompt contract validator;
@@ -91,6 +92,10 @@ These tools also work on their own, without a project contract:
   diagrams in Markdown to Miro boards.
 - [Mermaid diagram export](docs/tools/diagram-export.md): render titled
   Mermaid diagrams to SVG and PNG.
+- [Cited paths check](docs/tools/doc-cited-paths-check.md): find documents that
+  cite files that no longer exist.
+- [Doc drift check](docs/tools/doc-drift-check.md): warn when changed code lacks
+  its owner's documentation update.
 - [Document style check](docs/tools/doc-style-check.md): warning-only checks of
   task-list Markdown (marker format, mixed styles, duplicate headings).
 - [Review loop guard](docs/tools/review-loop-guard.md): keep review and fix

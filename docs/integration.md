@@ -62,6 +62,8 @@ file and record the kit commit it came from.
 | Template heading checks | `scripts/template_heading_layout.py` | Standard library | [Guide](tools/template-heading-checks.md) |
 | Template conformance scan | `scripts/template_conformance_check.py` (+ `template_heading_layout.py`) | Standard library | [Guide](tools/template-conformance-check.md) |
 | Document style check | `scripts/doc_style_check.py` | Standard library | [Guide](tools/doc-style-check.md) |
+| Cited paths check | `scripts/doc_cited_paths_check.py` | Standard library | [Guide](tools/doc-cited-paths-check.md) |
+| Doc drift check | `scripts/doc_drift_check.py` | Standard library, `git`, the project contract | [Guide](tools/doc-drift-check.md) |
 | Confluence page tree → Markdown | `scripts/download_confluence_children.py` (+ the converter) | Atlassian CLI `acli`, signed in | [Guide](tools/confluence-page-tree-downloader.md) |
 | Markdown rollup | `scripts/markdown_rollup.py` | Standard library | [Guide](tools/markdown-rollup.md) |
 | Mermaid ↔ Miro binding | `scripts/miro_mermaid_helper.py` | Standard library; an agent with Miro's connector | [Guide](tools/miro-mermaid-helper.md) |

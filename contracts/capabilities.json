@@ -204,6 +204,18 @@
       "kind": "deterministic",
       "implementation": "scripts/template_conformance_check.py",
       "human_judgment": "Which documents belong to a family, what each template requires, and whether to fix a warning."
+    },
+    {
+      "id": "docs.cited_paths",
+      "kind": "deterministic",
+      "implementation": "scripts/doc_cited_paths_check.py",
+      "human_judgment": "Which citations are intentionally stale and whether a missing file means the document is wrong."
+    },
+    {
+      "id": "docs.drift",
+      "kind": "deterministic",
+      "implementation": "scripts/doc_drift_check.py",
+      "human_judgment": "Which documents belong with which changes and whether a warning needs an update."
     }
   ]
 }
