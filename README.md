@@ -70,7 +70,9 @@ python3 tools/engineering-support-kit/scripts/support-kit \
 
 See [docs/integration.md](docs/integration.md) for setup, adapters, version
 updates, and rollback. Session support is documented in
-[session_support/README.md](session_support/README.md).
+[session_support/README.md](session_support/README.md). Helpers still under
+consideration are tracked in
+[docs/porting-candidates.md](docs/porting-candidates.md).
 
 ## Tool Guides
 
