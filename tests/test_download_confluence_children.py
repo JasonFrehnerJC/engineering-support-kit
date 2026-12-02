@@ -132,10 +132,74 @@ class DownloadConfluenceChildrenTests(unittest.TestCase):
                 mod.run_acli_json(["confluence", "page", "view"])
 
     def test_storage_macros_are_reported(self) -> None:
-        payload = page_payload("200", "Macros", body='<ac:structured-macro ac:name="toc" />')
+        payload = page_payload("200", "Macros", body='<ac:structured-macro ac:name="jira" />')
         markdown, warnings = mod.convert_page(payload, self.options(Path("unused")))
         self.assertIn("# Macros", markdown)
-        self.assertTrue(any("storage macros" in warning for warning in warnings))
+        self.assertEqual(warnings, ["1 'jira' macro(s) may not have converted"])
+
+
+class StorageNotesTests(unittest.TestCase):
+    def test_notes_name_what_conversion_flattened(self) -> None:
+        storage = (
+            '<ac:link><ri:page ri:space-key="DOC" ri:content-title="Guide" /></ac:link>'
+            '<ac:structured-macro ac:name="info"><ac:rich-text-body><p>x</p></ac:rich-text-body></ac:structured-macro>'
+            '<ac:structured-macro ac:name="toc"></ac:structured-macro>'
+            '<ac:structured-macro ac:name="jira"></ac:structured-macro>'
+            '<ac:image><ri:attachment ri:filename="a.png" /></ac:image>'
+            '<ac:adf-extension>other</ac:adf-extension>'
+            '<ac:adf-extension>app/miro-macro-resizing</ac:adf-extension>'
+        )
+        self.assertEqual(
+            mod.storage_notes(storage),
+            [
+                "1 app macro(s) were dropped",
+                "1 page link(s) became text references without a URL",
+                "1 panel macro(s) lost their panel styling",
+                "1 'jira' macro(s) may not have converted",
+                "1 attachment, user, or other resource reference(s) were not converted",
+            ],
+        )
+
+    def test_downloaded_page_links_use_the_site_base(self) -> None:
+        body = '<p><ac:link><ri:page ri:space-key="DOC" ri:content-title="Guide" /><ac:link-body>Guide</ac:link-body></ac:link></p>'
+        markdown, warnings = mod.convert_page(page_payload("200", "Links", body=body), mod.DownloadOptions(
+            parent_id="100", output_dir=Path("unused"), recursive=False, include_drafts=False,
+            include_parent=False, force=False, check_only=True, profile="tdd"))
+        self.assertIn("Guide (https://example.atlassian.net/wiki/display/DOC/Guide)", markdown)
+        self.assertEqual(
+            warnings,
+            ["1 linked page(s) use title-based URLs; add them to --page-ids to pin: DOC/Guide"],
+        )
+
+    def test_unresolved_page_links_are_listed_until_ids_are_supplied(self) -> None:
+        storage = '<ac:link><ri:page ri:space-key="DOC" ri:content-title="Guide" /></ac:link>'
+        self.assertEqual(
+            mod.storage_notes(storage, has_base=True),
+            ["1 linked page(s) use title-based URLs; add them to --page-ids to pin: DOC/Guide"],
+        )
+        self.assertEqual(mod.storage_notes(storage, has_base=True, page_ids={"DOC/Guide": "5"}), [])
+
+    def test_page_ids_file_is_validated(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "ids.json"
+            path.write_text('{"DOC/Guide": "123"}')
+            self.assertEqual(mod.load_page_ids(path), {"DOC/Guide": "123"})
+            path.write_text('{"DOC/Guide": "abc"}')
+            with self.assertRaises(mod.DownloadError):
+                mod.load_page_ids(path)
+
+    def test_page_ids_give_exact_urls_in_downloads(self) -> None:
+        body = '<p><ac:link><ri:page ri:space-key="DOC" ri:content-title="Guide" /><ac:link-body>Guide</ac:link-body></ac:link></p>'
+        options = mod.DownloadOptions(
+            parent_id="100", output_dir=Path("unused"), recursive=False, include_drafts=False,
+            include_parent=False, force=False, check_only=True, profile="tdd",
+            page_ids={"DOC/Guide": "777"})
+        markdown, warnings = mod.convert_page(page_payload("200", "Links", body=body), options)
+        self.assertIn("https://example.atlassian.net/wiki/spaces/DOC/pages/777/Guide", markdown)
+        self.assertEqual(warnings, [])
+
+    def test_plain_storage_has_no_notes(self) -> None:
+        self.assertEqual(mod.storage_notes("<h2>Overview</h2><p>Body</p>"), [])
 
 
 if __name__ == "__main__":

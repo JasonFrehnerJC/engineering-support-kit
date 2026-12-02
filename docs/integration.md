@@ -75,6 +75,10 @@ file and record the kit commit it came from.
 | Branch cleanup advisor | `scripts/branch_cleanup_advisor.py` | Standard library, `git` | [Guide](tools/branch-cleanup-advisor.md) |
 | Session prompt contract | `scripts/session_prompt_contract.py` | Standard library | [Guide](tools/session-prompt-contract.md) |
 
+A runnable walkthrough that uses the Confluence and Miro tools together on
+fixtures is in
+[examples/confluence-miro-roundtrip](../examples/confluence-miro-roundtrip/README.md).
+
 Keep project-specific values in the host that calls them: the converter's
 table signatures and text-only link rules, the renderer's `TaskTableSpec`,
 publishing and page IDs, the heading rules for each document type, style-check

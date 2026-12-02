@@ -148,3 +148,78 @@ class ConvertConfluenceExportTests(unittest.TestCase):
             converter.convert_html_to_markdown(source, ("docs.example.test/wiki/",)),
             "Start\n",
         )
+
+    MIRO_MACRO = (
+        '<ac:adf-extension><ac:adf-node type="extension">'
+        '<ac:adf-attribute key="extension-key">app/miro-macro-resizing</ac:adf-attribute>'
+        '<ac:adf-parameter key="access-link">https://miro.com/app/live-embed/uXjVExample=/'
+        '?boardAccessToken=EXAMPLETOKEN&amp;autoplay=true</ac:adf-parameter>'
+        '<ac:adf-parameter key="embed-html">&lt;iframe src=&quot;x&quot; allowfullscreen&gt;&lt;/iframe&gt;</ac:adf-parameter>'
+        '<ac:adf-parameter key="view-link">https://miro.com/app/board/uXjVExample=/</ac:adf-parameter>'
+        '</ac:adf-node><ac:adf-fallback><ac:adf-node type="extension">'
+        '<ac:adf-parameter key="view-link">https://miro.com/app/board/uXjVExample=/</ac:adf-parameter>'
+        '</ac:adf-node></ac:adf-fallback></ac:adf-extension>'
+    )
+
+    def test_miro_macro_becomes_a_directive_without_its_token(self) -> None:
+        markdown = converter.convert_html_to_markdown(
+            f"<h2>Flow</h2><p>Before</p>{self.MIRO_MACRO}<h2>Next</h2>"
+        )
+        self.assertIn('<!-- confluence:miro: boardId="uXjVExample=" -->', markdown)
+        self.assertEqual(markdown.count("confluence:miro"), 1)
+        for leaked in ("EXAMPLETOKEN", "iframe", "autoplay", "miro-macro"):
+            self.assertNotIn(leaked, markdown)
+        self.assertIn("## Next", markdown)
+
+    def test_other_app_macros_are_dropped_not_printed(self) -> None:
+        source = (
+            "<p>Keep</p><ac:adf-extension><ac:adf-node>"
+            '<ac:adf-parameter key="name">secret-name</ac:adf-parameter>'
+            "</ac:adf-node></ac:adf-extension>"
+        )
+        self.assertEqual(converter.convert_html_to_markdown(source), "Keep\n")
+
+    def test_miro_directive_renders_as_an_embed(self) -> None:
+        try:
+            import markdown_to_confluence_storage as renderer
+            import markdown  # noqa: F401
+        except ImportError:
+            self.skipTest("optional Markdown package is not installed")
+        text = converter.convert_html_to_markdown(f"<h2>Flow</h2>{self.MIRO_MACRO}")
+        storage = renderer.render_storage(text)
+        self.assertIn("uXjVExample=", storage)
+        self.assertIn('data-card-appearance="embed"', storage)
+
+    def test_page_link_becomes_a_text_reference(self) -> None:
+        source = (
+            '<p>See <ac:link ac:anchor="Setup"><ri:page ri:space-key="DOC" ri:content-title="Guide &amp; Notes" />'
+            "<ac:link-body>the guide</ac:link-body></ac:link>.</p>"
+        )
+        self.assertEqual(
+            converter.convert_html_to_markdown(source),
+            'See the guide (Confluence page "Guide & Notes", space DOC, section Setup) .\n'.replace(") .", ")."),
+        )
+        same = '<p><ac:link><ri:page ri:space-key="DOC" ri:content-title="Guide" /></ac:link></p>'
+        self.assertEqual(converter.convert_html_to_markdown(same), "Guide (Confluence page, space DOC)\n")
+
+    def test_page_link_gets_a_title_based_url_when_the_site_is_known(self) -> None:
+        source = (
+            '<p><ac:link ac:anchor="Setup"><ri:page ri:space-key="DOC" ri:content-title="Guide &amp; Notes" />'
+            "<ac:link-body>the guide</ac:link-body></ac:link></p>"
+        )
+        self.assertEqual(
+            converter.convert_html_to_markdown(source, page_link_base="https://example.test/wiki/"),
+            "the guide (https://example.test/wiki/display/DOC/Guide+%26+Notes, section Setup)\n",
+        )
+
+    def test_resolved_page_id_gives_an_exact_page_url(self) -> None:
+        source = (
+            '<p><ac:link><ri:page ri:space-key="DOC" ri:content-title="Guide" />'
+            "<ac:link-body>the guide</ac:link-body></ac:link></p>"
+        )
+        self.assertEqual(
+            converter.convert_html_to_markdown(
+                source, page_link_base="https://example.test/wiki", page_ids={"DOC/Guide": "123"}
+            ),
+            "the guide (https://example.test/wiki/spaces/DOC/pages/123/Guide)\n",
+        )

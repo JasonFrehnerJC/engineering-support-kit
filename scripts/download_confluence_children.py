@@ -11,7 +11,7 @@ Standard library only; requires `acli` on PATH.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import html
 import importlib.util
@@ -21,7 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Callable, Sequence, Tuple
+from typing import Callable, Mapping, Sequence, Tuple
 
 
 CONVERTER_PATH = Path(__file__).with_name("convert_confluence_export.py")
@@ -58,6 +58,8 @@ class DownloadOptions:
     # Host rules passed through to the converter (see its guide).
     table_headers: Sequence[Tuple[str, ...]] = ()
     text_only_link_markers: Sequence[str] = ()
+    # "KEY/Title" -> numeric page id, for page links the caller resolved.
+    page_ids: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -97,6 +99,12 @@ def parse_args(
     parser.add_argument("--force", action="store_true", help="Replace existing generated Markdown files.")
     parser.add_argument("--check", action="store_true", help="Fetch and convert in memory without writing files.")
     parser.add_argument(
+        "--page-ids",
+        type=Path,
+        default=None,
+        help='JSON object mapping "SPACE/Title" to a numeric page id, for exact page-link URLs.',
+    )
+    parser.add_argument(
         "--profile",
         choices=sorted(converter.PROFILES),
         default="tdd",
@@ -106,6 +114,7 @@ def parse_args(
     if not re.fullmatch(r"\d+", args.parent_id):
         fail(f"Expected a numeric Confluence page ID, got: {args.parent_id}")
     output_dir = args.output or Path(f"confluence-{args.parent_id}")
+    page_ids = load_page_ids(args.page_ids) if args.page_ids else {}
     return DownloadOptions(
         parent_id=args.parent_id,
         output_dir=output_dir,
@@ -117,7 +126,20 @@ def parse_args(
         profile=args.profile,
         table_headers=tuple(table_headers),
         text_only_link_markers=tuple(text_only_link_markers),
+        page_ids=page_ids,
     )
+
+
+def load_page_ids(path: Path) -> dict[str, str]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        fail(f"Cannot read page ids from {path}: {exc}")
+    if not isinstance(data, dict) or not all(
+        isinstance(key, str) and "/" in key and re.fullmatch(r"\d+", str(value)) for key, value in data.items()
+    ):
+        fail(f'{path} must be a JSON object of "SPACE/Title": numeric page id.')
+    return {key: str(value) for key, value in data.items()}
 
 
 def run_acli_json(arguments: Sequence[str]) -> dict:
@@ -221,6 +243,54 @@ def confluence_url(payload: dict) -> str | None:
     return f"{base}{webui}" if base and webui else None
 
 
+PANEL_MACROS = {"info", "note", "warning", "tip"}
+HANDLED_MACROS = {"toc"}
+
+
+def storage_notes(
+    storage: str, has_base: bool = False, page_ids: Mapping[str, str] | None = None
+) -> list[str]:
+    """Say which storage constructs were flattened or dropped by conversion."""
+    notes: list[str] = []
+    extensions = re.findall(r"<ac:adf-extension>.*?</ac:adf-extension>", storage, flags=re.DOTALL)
+    dropped = sum(1 for block in extensions if "miro-macro" not in block)
+    if dropped:
+        notes.append(f"{dropped} app macro(s) were dropped")
+    storage = re.sub(r"<ac:adf-extension>.*?</ac:adf-extension>", "", storage, flags=re.DOTALL)
+    page_links = re.findall(r"<ac:link\b[^>]*>\s*<ri:page\b([^>]*)", storage)
+    if page_links and not has_base:
+        notes.append(f"{len(page_links)} page link(s) became text references without a URL")
+    elif page_links:
+        unresolved = set()
+        for attributes in page_links:
+            space = re.search(r'ri:space-key="([^"]*)"', attributes)
+            title = re.search(r'ri:content-title="([^"]*)"', attributes)
+            if space and title:
+                key = f"{html.unescape(space.group(1))}/{html.unescape(title.group(1))}"
+                if key not in (page_ids or {}):
+                    unresolved.add(key)
+        if unresolved:
+            notes.append(
+                f"{len(unresolved)} linked page(s) use title-based URLs; add them to --page-ids to pin: "
+                + ", ".join(sorted(unresolved))
+            )
+    panels = flat = 0
+    unconverted: dict[str, int] = {}
+    for name in re.findall(r'<ac:structured-macro\b[^>]*\bac:name="([^"]+)"', storage):
+        if name in PANEL_MACROS:
+            panels += 1
+        elif name not in HANDLED_MACROS:
+            unconverted[name] = unconverted.get(name, 0) + 1
+    if panels:
+        notes.append(f"{panels} panel macro(s) lost their panel styling")
+    for name, count in sorted(unconverted.items()):
+        notes.append(f"{count} '{name}' macro(s) may not have converted")
+    other_refs = len(re.findall(r"<ri:(?!page\b)", storage))
+    if other_refs:
+        notes.append(f"{other_refs} attachment, user, or other resource reference(s) were not converted")
+    return notes
+
+
 def convert_page(payload: dict, options: DownloadOptions) -> tuple[str, list[str]]:
     page = page_summary(payload)
     output_path = options.output_dir / output_name(page)
@@ -236,7 +306,12 @@ def convert_page(payload: dict, options: DownloadOptions) -> tuple[str, list[str
         table_headers=options.table_headers,
         text_only_link_markers=options.text_only_link_markers,
     )
-    markdown = converter.convert_html_to_markdown(storage_html(payload), options.text_only_link_markers)
+    markdown = converter.convert_html_to_markdown(
+        storage_html(payload),
+        options.text_only_link_markers,
+        page_link_base=str(payload.get("_links", {}).get("base") or ""),
+        page_ids=options.page_ids,
+    )
     markdown = converter.normalize_markdown(markdown, conversion_options)
     source_url = confluence_url(payload)
     source_note = f"> Confluence source: {source_url} (page `{page.id}`, status `{page.status}`)." if source_url else (
@@ -247,8 +322,7 @@ def convert_page(payload: dict, options: DownloadOptions) -> tuple[str, list[str
     lines[insertion:insertion] = ["", source_note]
     markdown = "\n".join(lines).strip() + "\n"
     warnings = converter.collect_warnings(markdown)
-    if re.search(r"<(?:ac|ri):", storage_html(payload), flags=re.IGNORECASE):
-        warnings.append("Confluence storage macros or resource references may require manual cleanup")
+    warnings.extend(storage_notes(storage_html(payload), has_base=bool(payload.get("_links", {}).get("base")), page_ids=options.page_ids))
     return markdown, warnings
 
 
@@ -307,12 +381,19 @@ def render_report(result: DownloadResult, options: DownloadOptions) -> str:
     draft_count = sum(page.status == "draft" for page in result.pages)
     warning_count = sum(len(items) for items in result.warnings_by_page.values())
     mode = "Check only; wrote no files" if options.check_only else f"Output: {options.output_dir}"
+    titles = {page.id: page.title for page in [result.root, *result.pages]}
+    details = [
+        f"  {titles.get(page_id, page_id)} ({page_id}): {warning}"
+        for page_id, items in result.warnings_by_page.items()
+        for warning in items
+    ]
     return "\n".join(
         [
             f"Parent: {result.root.title} ({result.root.id})",
             f"Pages: {len(result.pages)} ({draft_count} draft)",
             f"Converted bodies: {len(result.markdown_by_page)}",
             f"Conversion warnings: {warning_count}",
+            *details,
             mode,
         ]
     )

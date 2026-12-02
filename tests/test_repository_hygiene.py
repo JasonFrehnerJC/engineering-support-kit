@@ -18,6 +18,7 @@ SCANNED_ROOTS = [
     ROOT / "adapters",
     ROOT / "tests",
     ROOT / "docs",
+    ROOT / "examples",
 ]
 SKIPPED_PARTS = {"__pycache__", "build", ".gradle", ".idea"}
 

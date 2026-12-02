@@ -2,6 +2,25 @@
 
 ## 0.1.0-dev
 
+- The page-tree downloader's conversion warning now names what was flattened or
+  dropped (page links, panel macros, unconverted macros, attachment or user
+  references, app macros) instead of one generic message, and the run summary
+  lists each warning with its page. A table of contents macro no longer
+  warns. The converter writes a Confluence page link as `Label (URL)` using the
+  site's title-based `/display/KEY/Title` address when the downloader supplies
+  the site, else as text naming the page, space, and section. The address is
+  built from the title and not checked against the site; a `--page-ids` file
+  pins resolved pages to exact `/pages/ID` URLs, and the warnings list the
+  pages still to resolve.
+- The Confluence export converter no longer prints Miro embed macros as text,
+  which copied the embed's access token into the Markdown and made the storage
+  renderer fail on the raw iframe. It writes a `confluence:miro` directive with
+  the board id only, and drops other app macros. Found by a live page download.
+- Added `examples/confluence-miro-roundtrip`, an offline walkthrough that runs
+  the Confluence export converter, page-tree downloader (with a fake `acli`),
+  and storage renderer, and the Miro Mermaid helper's check, prepare, bind,
+  update, and inspect steps, on fixtures; a test keeps it running. The Miro
+  guide now notes the `canvas_` connector tool prefix and composer skill.
 - Added two documentation checks ported from a consuming project. The cited-paths
   check reports files cited in documents that no longer exist, with skip words
   and a skip marker; its output matched the source byte for byte on 43 real

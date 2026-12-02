@@ -111,6 +111,12 @@ a policy file your project owns.
 - [Session prompt contract](docs/tools/session-prompt-contract.md): scope a
   session before it starts.
 
+## Example
+
+[examples/confluence-miro-roundtrip](examples/confluence-miro-roundtrip/README.md)
+runs the Confluence converter, page-tree downloader, and storage renderer and
+the Miro Mermaid helper together, offline, on fixtures.
+
 ## Authority
 
 - Shared capability contracts and implementations are authoritative here.
