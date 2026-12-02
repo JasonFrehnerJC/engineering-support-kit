@@ -78,6 +78,9 @@ file and record the kit commit it came from.
 A runnable walkthrough that uses the Confluence and Miro tools together on
 fixtures is in
 [examples/confluence-miro-roundtrip](../examples/confluence-miro-roundtrip/README.md).
+A step-by-step live flow (sign in, download, draft with Mermaid, Miro, render,
+draft push) is in
+[examples/confluence-tdd-flow](../examples/confluence-tdd-flow/README.md).
 
 Keep project-specific values in the host that calls them: the converter's
 table signatures and text-only link rules, the renderer's `TaskTableSpec`,

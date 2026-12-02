@@ -9,7 +9,8 @@ page is converted with the [Confluence export converter](confluence-export-conve
 - Python 3.9 or later.
 - The Atlassian CLI, `acli`, on `PATH` and signed in to your Confluence site.
   The downloader runs `acli confluence page view` and never handles
-  credentials or site addresses itself.
+  credentials or site addresses itself. Install and sign-in steps are in the
+  [TDD flow example](../../examples/confluence-tdd-flow/README.md#set-up-acli).
 - `convert_confluence_export.py` in the same folder. To use the downloader
   outside a kit checkout, copy both files and record the kit commit.
 

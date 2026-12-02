@@ -2,6 +2,18 @@
 
 ## 0.1.0-dev
 
+- Added `examples/confluence-tdd-flow`, a step-by-step live flow for a technical
+  design document: `acli` sign-in check, page-tree download, a dummy TDD with
+  three Mermaid diagrams and the renderer's directives, binding to an existing
+  draft with a `confluence:page` directive, Miro create packets and binding,
+  storage rendering, and a guarded draft-only write. The write reads a scoped
+  token from the macOS Keychain, goes through the Atlassian gateway, checks page
+  id, title, draft status and version before and just before writing, keeps a
+  backup, verifies the structure afterward, and is a dry run unless `--yes`. It
+  can create the throwaway draft under a parent page (dry run unless `--yes`)
+  and hands Miro board creation to an agent with the connector. It refuses a
+  published-page binding. The README adds `acli` install and sign-in steps. The installed `acli` has no page update.
+  A test runs the flow against a fake `acli`, Keychain, and Confluence.
 - The page-tree downloader's conversion warning now names what was flattened or
   dropped (page links, panel macros, unconverted macros, attachment or user
   references, app macros) instead of one generic message, and the run summary
