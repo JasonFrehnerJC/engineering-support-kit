@@ -1,0 +1,11 @@
+{
+  "state_path": ".review/loop-guard.json",
+  "owner": "<team or area>",
+  "base": "origin/main",
+  "acceptance": [
+    "<what the reviewed slice must satisfy>"
+  ],
+  "validation": [
+    "<command that builds and tests the slice>"
+  ]
+}

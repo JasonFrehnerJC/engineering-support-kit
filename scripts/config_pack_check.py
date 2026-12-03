@@ -201,6 +201,61 @@ def validate_session_monitor(payload: Any, root: Path) -> Problems:
     return problems
 
 
+def validate_review_loop(payload: Any, root: Path) -> Problems:
+    """Project defaults an agent or hook passes to review_loop_guard.py as flags."""
+    problems = _object(payload)
+    if problems:
+        return problems
+    for key in ("state_path", "owner", "base"):
+        if key in payload and not (isinstance(payload[key], str) and payload[key]):
+            problems.append(f"`{key}` must be a non-empty string")
+    for key in ("scope", "acceptance", "validation"):
+        if key in payload and not _is_str_list(payload[key]):
+            problems.append(f"`{key}` must be a list of non-empty strings")
+    if not payload.get("state_path"):
+        problems.append("`state_path` is required")
+    return problems
+
+
+MIRO_SELECTORS = ("title", "heading", "index", "line")
+
+
+def validate_miro_boards(payload: Any, root: Path) -> Problems:
+    """Board and diagram defaults an agent passes to miro_mermaid_helper.py as flags."""
+    problems = _object(payload)
+    if problems:
+        return problems
+    default = payload.get("board_url")
+    if default is not None and not _miro_url(default):
+        problems.append("`board_url` must be an https://miro.com/app/board/ URL")
+    diagrams = payload.get("diagrams", [])
+    if not isinstance(diagrams, list):
+        return problems + ["`diagrams` must be a list"]
+    for position, entry in enumerate(diagrams, 1):
+        label = f"diagrams[{position}]"
+        if not isinstance(entry, dict):
+            problems.append(f"{label} must be an object")
+            continue
+        if not (isinstance(entry.get("file"), str) and entry["file"]):
+            problems.append(f"{label}.file must be a non-empty string")
+        chosen = [key for key in MIRO_SELECTORS if key in entry]
+        if len(chosen) != 1:
+            problems.append(f"{label} needs exactly one of {', '.join(MIRO_SELECTORS)}")
+        elif chosen[0] in ("title", "heading") and not (isinstance(entry[chosen[0]], str) and entry[chosen[0]]):
+            problems.append(f"{label}.{chosen[0]} must be a non-empty string")
+        elif chosen[0] in ("index", "line") and not (isinstance(entry[chosen[0]], int) and not isinstance(entry[chosen[0]], bool) and entry[chosen[0]] >= 1):
+            problems.append(f"{label}.{chosen[0]} must be a positive integer")
+        if "board_url" in entry and not _miro_url(entry["board_url"]):
+            problems.append(f"{label}.board_url must be an https://miro.com/app/board/ URL")
+        if not default and "board_url" not in entry:
+            problems.append(f"{label} has no board_url and the pack has no default `board_url`")
+    return problems
+
+
+def _miro_url(value: Any) -> bool:
+    return isinstance(value, str) and value.startswith("https://miro.com/app/board/")
+
+
 def validate_session_categories(payload: Any, root: Path) -> Problems:
     problems = _object(payload)
     if problems:
@@ -239,6 +294,8 @@ KINDS: dict[str, tuple[str, Callable[..., Problems]]] = {
     "project-contract": ("scripts/support_kit/commands.py", validate_project_contract),
     "session-monitor": ("session_support/session_monitor.py", validate_session_monitor),
     "session-project": ("session_support/session_monitor.py", validate_session_project),
+    "review-loop": ("scripts/review_loop_guard.py", validate_review_loop),
+    "miro-boards": ("scripts/miro_mermaid_helper.py", validate_miro_boards),
     "session-categories": ("session_support/session_monitor.py", validate_session_categories),
     "governance-policy": ("governance/governance_policy.py", validate_governance_policy),
 }

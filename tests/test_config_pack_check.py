@@ -155,6 +155,22 @@ class OtherKinds(PackCase):
         self.add("other.json", "session-monitor", launch)
         self.assertTrue(any("`monitor_scripts` must be a list" in p for p in self.problems()))
 
+    def test_review_loop_and_miro_configs(self) -> None:
+        self.assertEqual(self.problems(), [])
+        loop = self.pack / "review" / "loop-guard.json"
+        loop.write_text(json.dumps({"owner": "x", "validation": "tests"}))
+        found = self.problems()
+        self.assertTrue(any("`state_path` is required" in p for p in found))
+        self.assertTrue(any("`validation` must be a list" in p for p in found))
+        loop.write_text(json.dumps({"state_path": "s.json"}))
+        boards = self.pack / "miro" / "boards.json"
+        boards.write_text(json.dumps({"diagrams": [{"file": "a.md", "title": "t", "index": 1}]}))
+        found = self.problems()
+        self.assertTrue(any("exactly one of" in p for p in found))
+        self.assertTrue(any("no board_url" in p for p in found))
+        boards.write_text(json.dumps({"board_url": "https://example.com/x", "diagrams": []}))
+        self.assertTrue(any("`board_url` must be" in p for p in self.problems()))
+
     def test_governance_policy_failure_is_reported(self) -> None:
         self.add("governance/policy.json", "governance-policy", ROOT / "governance" / "policy.example.json")
         (self.pack / "governance" / "policy.json").write_text('{"schema_version": 1}')

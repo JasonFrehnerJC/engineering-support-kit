@@ -44,4 +44,9 @@ meaning, and the check does not run it.
 
 `doc-drift`, `cited-paths`, `doc-style`, `template-conformance`,
 `branch-names`, `diff-buckets`, `rollup`, `project-contract`, `session-monitor`,
-`session-project`, `session-categories`, `governance-policy`.
+`session-project`, `session-categories`, `governance-policy`, `review-loop`,
+`miro-boards`.
+
+The review loop guard and Miro helper take every value as a command-line flag
+and read no config file. Their pack files record the project's defaults for an
+agent or hook wrapper to pass as flags; the check validates their shape only.

@@ -43,12 +43,30 @@
       "kind": "rollup",
       "restores": "One shared document built from chosen sections.",
       "parity": "python3 <kit>/scripts/markdown_rollup.py --config docs/rollups/rollup.json --check"
+    },
+    {
+      "path": "review/loop-guard.json",
+      "kind": "review-loop",
+      "restores": "Default owner, comparison base, acceptance, and validation for bounded review cycles; where the guard state file lives.",
+      "parity": "python3 <kit>/scripts/review_loop_guard.py start --state <state_path> --owner <owner> --base <base> --acceptance <text> --validation <text>, then check --state <state_path>"
+    },
+    {
+      "path": "miro/boards.json",
+      "kind": "miro-boards",
+      "restores": "Which Mermaid diagrams are mirrored to which Miro boards.",
+      "parity": "python3 <kit>/scripts/miro_mermaid_helper.py check <file> --heading <heading>, for each diagram listed"
     }
   ],
   "retained_in_project": [
-    {"item": "example: build and test runners", "note": "Depend on project systems; the kit only records them as contract actions."}
+    {
+      "item": "example: build and test runners",
+      "note": "Depend on project systems; the kit only records them as contract actions."
+    }
   ],
   "known_losses": [
-    {"item": "example: template heading fixer", "note": "Not ported because it writes to files; run it from the source project."}
+    {
+      "item": "example: template heading fixer",
+      "note": "Not ported because it writes to files; run it from the source project."
+    }
   ]
 }

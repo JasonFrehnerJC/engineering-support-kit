@@ -31,6 +31,8 @@ Keep the pack in the consuming project, normally `.engineering-support-kit/`
 | `docs/style.json` | `doc-style` | [document style check](tools/doc-style-check.md) |
 | `docs/templates.json` | `template-conformance` | [template conformance scan](tools/template-conformance-check.md) |
 | `docs/rollups/*.json` | `rollup` | [Markdown rollup](tools/markdown-rollup.md), one file per rollup |
+| `review/loop-guard.json` | `review-loop` | [review loop guard](tools/review-loop-guard.md), passed as flags |
+| `miro/boards.json` | `miro-boards` | [Miro Mermaid helper](tools/miro-mermaid-helper.md), passed as flags |
 | `git/branch-names.json` | `branch-names` | [git helpers](tools/git-helpers.md) |
 | `git/diff-buckets.json` | `diff-buckets` | [git helpers](tools/git-helpers.md) |
 
