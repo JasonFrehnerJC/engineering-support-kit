@@ -20,7 +20,9 @@
   backup, verifies the structure afterward, and is a dry run unless `--yes`. It
   can create the throwaway draft under a parent page (dry run unless `--yes`)
   and hands Miro board creation to an agent with the connector. It refuses a
-  published-page binding. The README adds `acli` install and sign-in steps. The installed `acli` has no page update.
+  published-page binding. A `download-page` step saves one page, by ID or URL and
+  optionally its draft, as local Markdown. The README adds `acli` install and
+  sign-in steps. The installed `acli` has no page update.
   A test runs the flow against a fake `acli`, Keychain, and Confluence.
 - The page-tree downloader's conversion warning now names what was flattened or
   dropped (page links, panel macros, unconverted macros, attachment or user

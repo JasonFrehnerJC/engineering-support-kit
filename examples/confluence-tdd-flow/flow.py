@@ -60,7 +60,7 @@ def real_acli(arguments: Sequence[str]) -> "tuple[int, str]":
     if shutil.which("acli") is None:
         raise FlowError("Atlassian CLI (`acli`) is not on PATH.")
     result = subprocess.run(["acli", *arguments], capture_output=True, text=True, check=False)
-    return result.returncode, result.stdout + result.stderr
+    return result.returncode, (result.stdout if result.returncode == 0 else result.stdout + result.stderr)
 
 
 def real_sender(method: str, url: str, headers: dict, body: Optional[bytes]) -> "tuple[int, str]":
@@ -153,6 +153,56 @@ def step_download(args, svc: Services) -> int:
         command += ["--page-ids", str(args.page_ids)]
     command += ["--profile", args.profile]
     return downloader.main(command)
+
+
+# Step 2b: download one page --------------------------------------------------
+
+def page_id_from(value: str) -> str:
+    """Accept a numeric page ID or a Confluence page URL."""
+    if re.fullmatch(r"\d+", value):
+        return value
+    match = re.search(r"/pages/(\d+)", value)
+    if not match:
+        raise FlowError(f"Expected a numeric page ID or a Confluence page URL, got: {value}")
+    return match.group(1)
+
+
+def step_download_page(args, svc: Services) -> int:
+    """Download one page, not its children, as local Markdown. Read-only against Confluence."""
+    page_id = page_id_from(args.page)
+
+    def runner(arguments):
+        code, text = svc.acli(list(arguments))
+        if code != 0:
+            raise FlowError(f"Atlassian CLI failed: {text.strip()[:300]}")
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise FlowError(f"Atlassian CLI returned invalid JSON: {exc}")
+
+    output = args.output or Path(f"confluence-{page_id}")
+    options = downloader.DownloadOptions(
+        parent_id=page_id, output_dir=output, recursive=False, include_drafts=args.draft, include_parent=True,
+        force=args.force, check_only=args.check, profile=args.profile,
+        page_ids=downloader.load_page_ids(args.page_ids) if args.page_ids else {})
+    try:
+        payload = downloader.fetch_page(page_id, runner, status="draft" if args.draft else "current")
+        markdown, warnings = downloader.convert_page(payload, options)
+        summary = downloader.page_summary(payload)
+    except (downloader.DownloadError, downloader.converter.ConversionError) as exc:
+        raise FlowError(str(exc))
+    path = output / downloader.output_name(summary)
+    svc.out(f"Page: {summary.title} ({summary.id}, status {summary.status})\n"
+            f"Conversion warnings: {len(warnings)}" + "".join(f"\n  {w}" for w in warnings))
+    if args.check:
+        svc.out("Check only; wrote no files.")
+        return 0
+    if path.exists() and not args.force:
+        raise FlowError(f"Refusing to overwrite {path}. Use --force to replace it.")
+    output.mkdir(parents=True, exist_ok=True)
+    path.write_text(markdown, encoding="utf-8")
+    svc.out(f"Wrote {path}")
+    return 0
 
 
 # Step 3: draft, and bind-page for a draft you made by hand ---------------
@@ -260,6 +310,23 @@ def step_render(args, svc: Services) -> int:
 
 # Confluence gateway ----------------------------------------------------------
 
+def describe_call(method: str, url: str) -> str:
+    """Name a request without the host or any query, so errors say which call failed."""
+    path = url.split("?")[0]
+    if path.endswith("/_edge/tenant_info"):
+        return f"{method} tenant_info"
+    return f"{method} {path.split('/wiki/api/v2/')[-1]}"
+
+
+def hint_for(status: int) -> str:
+    if status == 404:
+        return ("\n  404 on a page usually means the page id is wrong, this account cannot view it, "
+                "or the Keychain token belongs to a different account or site.")
+    if status in (401, 403):
+        return "\n  Check token expiry, the email, the token's scopes, and the page's permissions."
+    return ""
+
+
 class Gateway:
     def __init__(self, svc: Services, args) -> None:
         self.svc = svc
@@ -281,7 +348,7 @@ class Gateway:
             del token
         status, text = self.svc.sender(method, url, headers, json.dumps(payload).encode() if payload is not None else None)
         if status not in (200, 201):
-            raise FlowError(f"Confluence returned HTTP {status}: {text[:300]}")
+            raise FlowError(f"{describe_call(method, url)} returned HTTP {status}: {text[:300]}{hint_for(status)}")
         return json.loads(text)
 
     def read_draft(self, page_id: str) -> dict:
@@ -495,6 +562,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--page-ids", type=Path)
     s.add_argument("--profile", choices=("tdd", "generic", "system-doc"), default="tdd")
 
+    s = steps.add_parser("download-page", help="Download one page (not its children) as local Markdown.")
+    s.add_argument("page", help="Numeric page ID or a Confluence page URL.")
+    s.add_argument("--output", type=Path, help="Destination folder (default: ./confluence-<page id>).")
+    s.add_argument("--draft", action="store_true", help="Read the page's draft version instead of the published one.")
+    s.add_argument("--check", action="store_true", help="Fetch and convert; write nothing.")
+    s.add_argument("--force", action="store_true")
+    s.add_argument("--page-ids", type=Path)
+    s.add_argument("--profile", choices=("tdd", "generic", "system-doc"), default="tdd")
+
     s = steps.add_parser("draft", help="Write the dummy TDD with Mermaid diagrams.")
     s.add_argument("--output", type=Path, default=Path("tdd.md"))
     s.add_argument("--force", action="store_true")
@@ -538,7 +614,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-HANDLERS = {"login": step_login, "download": step_download, "draft": step_draft, "bind-page": step_bind_page, "create-draft": step_create_draft,
+HANDLERS = {"login": step_login, "download": step_download, "download-page": step_download_page, "draft": step_draft, "bind-page": step_bind_page, "create-draft": step_create_draft,
             "miro-prepare": step_miro_prepare, "miro-bind": step_miro_bind, "render": step_render,
             "read-draft": step_read_draft, "push": step_push}
 

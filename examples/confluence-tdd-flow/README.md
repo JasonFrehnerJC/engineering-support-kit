@@ -85,6 +85,7 @@ scoped token is for the write only, is short-lived, and lives in Keychain.
 | --- | --- | --- |
 | 1. Sign in | `flow.py login [--web]` | Checks `acli confluence auth status`; prints the sign-in commands, or runs the browser sign-in with `--web`. |
 | 2. Download | `flow.py download PAGE_ID --output DIR` | Children of a page as Markdown, through the [page-tree downloader](../../docs/tools/confluence-page-tree-downloader.md). |
+| 2b. Download one page | `flow.py download-page PAGE --output DIR [--draft]` | One page, not its children, as local Markdown. `PAGE` is an ID or a page URL. |
 | 3. Draft | `flow.py draft --output tdd.md` | Writes the dummy TDD with three Mermaid diagrams and the Confluence directives. |
 | 4. Create the draft | `flow.py create-draft tdd.md --parent-id ID` | Creates an empty throwaway draft under the parent and binds the file to it with a `confluence:page` directive. Dry run unless `--yes`. |
 | 5. Prepare Miro | `flow.py miro-prepare tdd.md` | Prints a handoff: a board for the agent to create, and one create packet per diagram. |
@@ -116,6 +117,26 @@ deterministic, and the run refuses to overwrite them without `--force`.
 The download is a source artifact, not the document of record. If a page's
 child list reports more results than `acli` returned, the downloader stops
 rather than write a partial mirror.
+
+### 2b. Download one page
+
+`download` fetches a page's children. To get a local Markdown copy of one page
+itself, use `download-page` with its ID or its URL:
+
+```bash
+python3 examples/confluence-tdd-flow/flow.py download-page \
+  "https://<site>.atlassian.net/wiki/spaces/KEY/pages/123456789/Title" --output local-pages --check
+python3 examples/confluence-tdd-flow/flow.py download-page 123456789 --output local-pages
+python3 examples/confluence-tdd-flow/flow.py download-page 123456789 --output local-pages --draft
+```
+
+It writes `<page id>-<title>.md` with a line naming its Confluence source,
+page ID, and status, and lists any conversion warnings (flattened panels,
+dropped macros, unpinned page links). `--check` converts without writing;
+without `--force` an existing file is not replaced. `--draft` reads the page's
+draft version (`--status draft --get-draft`), so you can pull back the draft
+you pushed in step 8 and compare it with your Markdown. It uses `acli`, so it
+needs no token. `--page-ids` and `--profile` work as in `download`.
 
 To read one page directly:
 
@@ -355,6 +376,9 @@ Downloader flags (`flow.py download` passes these on):
 | `--profile NAME` | Cleanup profile: `tdd` (default), `generic`, or `system-doc`. |
 | `--check` | Write nothing. |
 | `--force` | Replace files from an earlier run. |
+
+`download-page` options: `--output`, `--draft`, `--check`, `--force`,
+`--page-ids`, `--profile`.
 
 `push` and `read-draft` options: `--site`, `--email`, `--keychain-service`,
 `--expected-version`, `--backup-dir`, and for `push` `--message` and

@@ -47,6 +47,8 @@ class FakeConfluence:
                                  "version": {"number": 1}, "body": {"storage": {"value": payload["body"]["value"]}}}
             return 200, json.dumps(self.pages["555"])
         page_id = url[len(prefix) + 1:].split("?")[0]
+        if page_id not in self.pages:
+            return 404, json.dumps({"errors": [{"status": 404, "code": "NOT_FOUND"}]})
         page = self.pages[page_id]
         if method == "GET":
             self._reads += 1
@@ -294,6 +296,21 @@ class ConfluenceTddFlowTests(unittest.TestCase):
         self.assertEqual(len(fake.puts()), 1)
         self.assertEqual(fake.pages["555"]["status"], "draft")
 
+    def test_a_missing_parent_names_the_failed_call(self) -> None:
+        self.assertEqual(self.run_flow(["draft", "--output", str(self.tdd)])[0], 0)
+        fake = FakeConfluence(existing=False)
+        del fake.pages["444"]
+        import contextlib
+        import io
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code, _ = self.run_flow(self.create_args("--yes"), fake)
+        self.assertEqual(code, 1)
+        self.assertIn("GET pages/444 returned HTTP 404", err.getvalue())
+        self.assertIn("page id is wrong", err.getvalue())
+        self.assertNotIn(SECRET, err.getvalue())
+        self.assertEqual(fake.posts(), [])
+
     def test_create_draft_checks_the_parent(self) -> None:
         self.assertEqual(self.run_flow(["draft", "--output", str(self.tdd)])[0], 0)
         fake = FakeConfluence(existing=False)
@@ -303,6 +320,45 @@ class ConfluenceTddFlowTests(unittest.TestCase):
         code, _ = self.run_flow(self.create_args("--yes"), fake)
         self.assertEqual(code, 1)
         self.assertEqual(fake.posts(), [])
+
+    def page_acli(self, calls):
+        page = {"id": "200", "title": "Widget Service Design", "status": "current",
+                "body": {"storage": {"value": "<h2>Overview</h2><p>Stores widgets.</p>"}},
+                "_links": {"base": "https://example.atlassian.net/wiki", "webui": "/pages/200"}}
+
+        def acli(arguments):
+            calls.append(list(arguments))
+            return 0, json.dumps(page)
+        return acli
+
+    def test_download_page_writes_only_that_page(self) -> None:
+        calls: list = []
+        out = self.root / "pages"
+        url = "https://example.atlassian.net/wiki/spaces/KEY/pages/200/Widget+Service+Design"
+        code, text = self.run_flow(["download-page", url, "--output", str(out)], acli=self.page_acli(calls))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["200-widget-service-design.md"])
+        markdown = (out / "200-widget-service-design.md").read_text()
+        self.assertIn("Stores widgets.", markdown)
+        self.assertIn("Confluence source", markdown)
+        self.assertEqual(calls, [["confluence", "page", "view", "--id", "200", "--json", "--body-format", "storage"]])
+        self.assertEqual(self.run_flow(["download-page", "200", "--output", str(out)], acli=self.page_acli([]))[0], 1)
+        self.assertEqual(self.run_flow(["download-page", "200", "--output", str(out), "--force"],
+                                       acli=self.page_acli([]))[0], 0)
+
+    def test_download_page_draft_and_check(self) -> None:
+        calls: list = []
+        out = self.root / "pages"
+        code, text = self.run_flow(["download-page", "200", "--output", str(out), "--draft", "--check"],
+                                   acli=self.page_acli(calls))
+        self.assertEqual(code, 0, text)
+        self.assertFalse(out.exists())
+        self.assertIn("Check only", text)
+        self.assertIn("--get-draft", calls[0])
+        self.assertIn("draft", calls[0])
+
+    def test_download_page_rejects_a_bad_page_argument(self) -> None:
+        self.assertEqual(self.run_flow(["download-page", "not-a-page"], acli=self.page_acli([]))[0], 1)
 
     def test_missing_keychain_entry_stops(self) -> None:
         self.prepare_document(miro=False)
