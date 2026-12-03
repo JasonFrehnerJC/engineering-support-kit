@@ -1,0 +1,9 @@
+{
+  "board_url": "https://miro.com/app/board/<board-id>=/",
+  "diagrams": [
+    {
+      "file": "docs/design.md",
+      "heading": "<nearest heading above the mermaid block>"
+    }
+  ]
+}

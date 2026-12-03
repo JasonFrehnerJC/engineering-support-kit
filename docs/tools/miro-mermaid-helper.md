@@ -13,7 +13,10 @@ comes back.
 - Python 3.9 or later.
 - Standard library only. No network access or credentials.
 - To create or update boards: an agent with access to Miro's Canvas Composer
-  connector (`create_from_svg`, `read_as_svg`, `update_from_svg`).
+  connector (`create_from_svg`, `read_as_svg`, `update_from_svg`). Some
+  clients expose them with a `canvas_` prefix, such as `canvas_create_from_svg`,
+  and the connector asks the agent to load its composer skill
+  (`canvas_get_canvas_composer_skill`) before the first create or update.
 
 The script is one self-contained file. You can use it from a kit checkout or
 copy it on its own; if you copy it, record the kit commit it came from.
@@ -80,6 +83,12 @@ Errors print a message and exit with status 2: an ambiguous or missing
 selection, a URL that is not `https://miro.com/app/board/...`, a binding for a
 different board, an incomplete omit wrapper, or a live SVG that does not hold
 exactly one matching Mermaid widget.
+
+## Example
+
+[examples/confluence-miro-roundtrip](../../examples/confluence-miro-roundtrip/README.md)
+runs this helper with the Confluence tools on fixtures, with the connector
+calls marked as agent steps.
 
 ## Related
 

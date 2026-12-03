@@ -1,0 +1,9 @@
+{
+  "100": {"id": "100", "title": "Design Docs", "status": "current",
+          "directChildren": {"meta": {"hasMore": false}, "results": [
+            {"id": "200", "title": "Widget Service Design", "status": "current", "type": "page"},
+            {"id": "300", "title": "Unfinished Idea", "status": "draft", "type": "page"}]}},
+  "200": {"id": "200", "title": "Widget Service Design", "status": "current",
+          "body": {"storage": {"representation": "storage", "value": "<h2>Overview</h2><p>Stores widgets.</p><ul><li>Read</li><li>Write</li></ul>"}},
+          "_links": {"base": "https://example.atlassian.net/wiki", "webui": "/pages/200"}}
+}

@@ -1,0 +1,15 @@
+{
+  "template_dir": "docs/templates",
+  "template_filename_regex": "^[A-Z][A-Za-z0-9]*_Template\\.md$",
+  "template_filename_message": "expected Name_Template.md in docs/templates/",
+  "skip_patterns": ["docs/templates/README.md"],
+  "default_scan_paths": ["docs/templates"],
+  "families": [
+    {
+      "id": "guide",
+      "template_paths": ["docs/templates/Guide_Template.md"],
+      "template_required": ["Purpose", "When To Use It", "Template", "Guidance"],
+      "template_optional_tail": ["Examples"]
+    }
+  ]
+}

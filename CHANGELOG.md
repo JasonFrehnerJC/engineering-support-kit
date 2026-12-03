@@ -2,6 +2,50 @@
 
 ## 0.1.0-dev
 
+- Added a consumer config pack: starter files in `templates/consumer-config/`
+  for each tool that takes a project config (doc drift, cited paths, style,
+  template conformance, branch names, diff buckets, rollup), a
+  `pack.manifest.json` that records each file's tool, what it restores, and how
+  to verify it (plus work retained in the project and known losses), a guide, and
+  `scripts/config_pack_check.py`, which confirms a pack is complete and well
+  formed. The pack keeps project-specific values in the project so the kit stays
+  generic and a project can be rebuilt from its pack alone. The pack also holds
+  `review-loop` and `miro-boards` files: project defaults for the review loop
+  guard and Miro helper, which take flags and read no config, so the check
+  validates their shape for an agent or hook wrapper to pass along.
+- Added `examples/confluence-tdd-flow`, a step-by-step live flow for a technical
+  design document: `acli` sign-in check, page-tree download, a dummy TDD with
+  three Mermaid diagrams and the renderer's directives, binding to an existing
+  draft with a `confluence:page` directive, Miro create packets and binding,
+  storage rendering, and a guarded draft-only write. The write reads a scoped
+  token from the macOS Keychain, goes through the Atlassian gateway, checks page
+  id, title, draft status and version before and just before writing, keeps a
+  backup, verifies the structure afterward, and is a dry run unless `--yes`. It
+  can create the throwaway draft under a parent page (dry run unless `--yes`)
+  and hands Miro board creation to an agent with the connector. It refuses a
+  published-page binding. A `download-page` step saves one page, by ID or URL and
+  optionally its draft, as local Markdown. The README adds `acli` install and
+  sign-in steps. The installed `acli` has no page update.
+  A test runs the flow against a fake `acli`, Keychain, and Confluence.
+- The page-tree downloader's conversion warning now names what was flattened or
+  dropped (page links, panel macros, unconverted macros, attachment or user
+  references, app macros) instead of one generic message, and the run summary
+  lists each warning with its page. A table of contents macro no longer
+  warns. The converter writes a Confluence page link as `Label (URL)` using the
+  site's title-based `/display/KEY/Title` address when the downloader supplies
+  the site, else as text naming the page, space, and section. The address is
+  built from the title and not checked against the site; a `--page-ids` file
+  pins resolved pages to exact `/pages/ID` URLs, and the warnings list the
+  pages still to resolve.
+- The Confluence export converter no longer prints Miro embed macros as text,
+  which copied the embed's access token into the Markdown and made the storage
+  renderer fail on the raw iframe. It writes a `confluence:miro` directive with
+  the board id only, and drops other app macros. Found by a live page download.
+- Added `examples/confluence-miro-roundtrip`, an offline walkthrough that runs
+  the Confluence export converter, page-tree downloader (with a fake `acli`),
+  and storage renderer, and the Miro Mermaid helper's check, prepare, bind,
+  update, and inspect steps, on fixtures; a test keeps it running. The Miro
+  guide now notes the `canvas_` connector tool prefix and composer skill.
 - Added two documentation checks ported from a consuming project. The cited-paths
   check reports files cited in documents that no longer exist, with skip words
   and a skip marker; its output matched the source byte for byte on 43 real

@@ -1,0 +1,13 @@
+{
+  "title": "Example Rollup",
+  "output": "docs/reports/rollup.md",
+  "intro_lines": ["Collected sections for review."],
+  "sources": [
+    {
+      "path": "docs/overview.md",
+      "label": "Overview",
+      "sections": ["## Summary"],
+      "strip_first_h1": true
+    }
+  ]
+}

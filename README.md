@@ -23,7 +23,8 @@ constraints, or current state.
 - document tools: a Confluence export converter, a Markdown to Confluence
   storage renderer (optional `Markdown` dependency), read-only template heading
   checks and a config-driven template conformance scan, a warning-only
-  task-list style check, a cited-paths check, a doc drift check, a Markdown
+  task-list style check, a cited-paths check, a doc drift check, a config pack
+  check (see [consumer config pack](docs/consumer-config-pack.md)), a Markdown
   rollup builder, a Mermaid ↔ Miro binding helper, and two tools that call a
   user-installed command: a Confluence page-tree downloader (Atlassian CLI) and
   a Mermaid diagram exporter (`mmdc`);
@@ -70,7 +71,9 @@ python3 tools/engineering-support-kit/scripts/support-kit \
 
 See [docs/integration.md](docs/integration.md) for setup, adapters, version
 updates, and rollback. Session support is documented in
-[session_support/README.md](session_support/README.md).
+[session_support/README.md](session_support/README.md). Helpers still under
+consideration are tracked in
+[docs/porting-candidates.md](docs/porting-candidates.md).
 
 ## Tool Guides
 
@@ -110,6 +113,12 @@ a policy file your project owns.
   policy your project owns.
 - [Session prompt contract](docs/tools/session-prompt-contract.md): scope a
   session before it starts.
+
+## Example
+
+[examples/confluence-miro-roundtrip](examples/confluence-miro-roundtrip/README.md)
+runs the Confluence converter, page-tree downloader, and storage renderer and
+the Miro Mermaid helper together, offline, on fixtures.
 
 ## Authority
 

@@ -12,7 +12,8 @@ import html
 import mimetypes
 import re
 import sys
-from typing import Iterable, List, Optional, Sequence
+import urllib.parse
+from typing import Iterable, List, Mapping, Optional, Sequence
 
 
 FORMAT_MULTIPART = "confluence-multipart"
@@ -404,6 +405,12 @@ class MarkdownBuilder(HTMLParser):
             return
         if tag == "title":
             self.in_title = True
+            return
+        if tag == "miro-board":
+            board_id = dict(attrs).get("data-id")
+            if board_id:
+                self.ensure_paragraph_break()
+                self.emit(f'<!-- confluence:miro: boardId="{board_id}" -->\n\n')
             return
         if tag == "br":
             target = self.pre_parts if self.in_pre else self.current_cell_parts
@@ -960,9 +967,88 @@ def collect_warnings(markdown: str) -> List[str]:
     return warnings
 
 
-def convert_html_to_markdown(
-    html: str, text_only_link_markers: Sequence[str] = ()
+ADF_EXTENSION_RE = re.compile(r"<ac:adf-extension>.*?</ac:adf-extension>", re.DOTALL)
+MIRO_VIEW_LINK_RE = re.compile(
+    r'<ac:adf-parameter key="view-link">https://miro\.com/app/board/([^/?<"]+)', re.IGNORECASE
+)
+
+
+PAGE_LINK_RE = re.compile(r"<ac:link\b([^>]*)>\s*<ri:page\b([^>]*?)/?>(.*?)</ac:link>", re.DOTALL)
+STORAGE_ATTRIBUTE_RE = re.compile(r'(?:ac|ri):([a-z-]+)="([^"]*)"')
+
+
+def replace_page_links(
+    source: str, page_link_base: str = "", page_ids: Optional[Mapping[str, str]] = None
 ) -> str:
+    """Turn Confluence page links into text that names the target page.
+
+    Storage format identifies a page by space key and title, not by URL. With
+    `page_link_base` (the site's wiki address, such as
+    `https://example.atlassian.net/wiki`), the result is `Label (URL)` using
+    Confluence's title-based `/display/KEY/Title` address, which Confluence
+    resolves to the page. Without it, the result is a readable reference such
+    as `Label (Confluence page "Title", space KEY, section Anchor)`.
+
+    `page_ids` maps `"KEY/Title"` to a numeric page id, for pages the caller has
+    resolved; those links use the exact `/spaces/KEY/pages/ID/Title` address.
+    """
+    base = page_link_base.rstrip("/")
+    page_ids = page_ids or {}
+
+    def replace(match: re.Match[str]) -> str:
+        link = dict(STORAGE_ATTRIBUTE_RE.findall(match.group(1)))
+        page = dict(STORAGE_ATTRIBUTE_RE.findall(match.group(2)))
+        title = html.unescape(page.get("content-title", "")).strip()
+        body = re.search(r"<ac:link-body>(.*?)</ac:link-body>", match.group(3), re.DOTALL)
+        label = re.sub(r"<[^>]+>", "", body.group(1)) if body else ""
+        label = html.unescape(label).strip() or title
+        if not title:
+            return label
+        space = html.unescape(page.get("space-key", ""))
+        if base and space:
+            page_id = page_ids.get(f"{space}/{title}")
+            if page_id:
+                url = f"{base}/spaces/{urllib.parse.quote(space)}/pages/{page_id}/{urllib.parse.quote_plus(title)}"
+            else:
+                url = f"{base}/display/{urllib.parse.quote(space)}/{urllib.parse.quote_plus(title)}"
+            section = f", section {html.unescape(link['anchor'])}" if link.get("anchor") else ""
+            return html.escape(f"{label} ({url}{section})", quote=False)
+        parts = ["Confluence page" if label == title else f'Confluence page "{title}"']
+        if page.get("space-key"):
+            parts.append(f"space {html.unescape(page['space-key'])}")
+        if link.get("anchor"):
+            parts.append(f"section {html.unescape(link['anchor'])}")
+        return html.escape(f"{label} ({', '.join(parts)})", quote=False)
+
+    return PAGE_LINK_RE.sub(replace, source)
+
+
+def replace_adf_extensions(source: str) -> str:
+    """Swap Confluence app-macro (ADF extension) blocks for something safe.
+
+    A Miro embed becomes a `confluence:miro` directive that holds only the
+    board id; its access token and embed HTML are never copied. Other app
+    macros have no Markdown form and are dropped instead of leaking their
+    parameters into the text.
+    """
+
+    def replace(match: re.Match[str]) -> str:
+        block = match.group(0)
+        board = MIRO_VIEW_LINK_RE.search(block) if "miro-macro" in block else None
+        if board is None:
+            return ""
+        return f'<p><miro-board data-id="{html.escape(board.group(1), quote=True)}"></miro-board></p>'
+
+    return ADF_EXTENSION_RE.sub(replace, source)
+
+
+def convert_html_to_markdown(
+    html: str,
+    text_only_link_markers: Sequence[str] = (),
+    page_link_base: str = "",
+    page_ids: Optional[Mapping[str, str]] = None,
+) -> str:
+    html = replace_page_links(replace_adf_extensions(html), page_link_base, page_ids)
     parser = MarkdownBuilder(text_only_link_markers)
     parser.feed(html)
     parser.close()

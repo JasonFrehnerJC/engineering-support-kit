@@ -64,6 +64,7 @@ file and record the kit commit it came from.
 | Template heading checks | `scripts/template_heading_layout.py` | Standard library | [Guide](tools/template-heading-checks.md) |
 | Template conformance scan | `scripts/template_conformance_check.py` (+ `template_heading_layout.py`) | Standard library | [Guide](tools/template-conformance-check.md) |
 | Document style check | `scripts/doc_style_check.py` | Standard library | [Guide](tools/doc-style-check.md) |
+| Config pack check | `scripts/config_pack_check.py` | Standard library | [Guide](tools/config-pack-check.md) |
 | Cited paths check | `scripts/doc_cited_paths_check.py` | Standard library | [Guide](tools/doc-cited-paths-check.md) |
 | Doc drift check | `scripts/doc_drift_check.py` | Standard library, `git`, the project contract | [Guide](tools/doc-drift-check.md) |
 | Confluence page tree → Markdown | `scripts/download_confluence_children.py` (+ the converter) | Atlassian CLI `acli`, signed in | [Guide](tools/confluence-page-tree-downloader.md) |
@@ -74,6 +75,13 @@ file and record the kit commit it came from.
 | Merge marker, branch name, diff scope | `scripts/merge_marker_check.py`, `branch_name_check.py`, `diff_scope_summary.py` | Standard library, `git` | [Guide](tools/git-helpers.md) |
 | Branch cleanup advisor | `scripts/branch_cleanup_advisor.py` | Standard library, `git` | [Guide](tools/branch-cleanup-advisor.md) |
 | Session prompt contract | `scripts/session_prompt_contract.py` | Standard library | [Guide](tools/session-prompt-contract.md) |
+
+A runnable walkthrough that uses the Confluence and Miro tools together on
+fixtures is in
+[examples/confluence-miro-roundtrip](../examples/confluence-miro-roundtrip/README.md).
+A step-by-step live flow (sign in, download, draft with Mermaid, Miro, render,
+draft push) is in
+[examples/confluence-tdd-flow](../examples/confluence-tdd-flow/README.md).
 
 Keep project-specific values in the host that calls them: the converter's
 table signatures and text-only link rules, the renderer's `TaskTableSpec`,

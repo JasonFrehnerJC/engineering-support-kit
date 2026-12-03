@@ -1,0 +1,22 @@
+{
+  "categories": [
+    {"name": "docs", "path_prefixes": ["docs"]},
+    {"name": "tests", "path_prefixes": ["tests"], "contains": ["/tests/"]},
+    {"name": "runtime", "path_prefixes": ["src"]}
+  ],
+  "code_categories": ["runtime", "tests"],
+  "owner_docs": {"root": "docs/systems", "exclude": [], "case_insensitive": false},
+  "doc_kinds": {"CHANGELOG.md": "changelog"},
+  "list_categories": [],
+  "owner_rules": [
+    {
+      "id": "no-owner-docs",
+      "when": {"docs_touched": false},
+      "warn": "{owner} {categories} changed but {owner} docs did not",
+      "recommend": ["{owner}: review docs/systems/{owner}/"]
+    }
+  ],
+  "global_rules": [],
+  "unmapped": {"warn": "Could not infer an owner for some changed code paths", "recommend": []},
+  "ambiguous": {"warn": "Some changed code paths match more than one owner"}
+}

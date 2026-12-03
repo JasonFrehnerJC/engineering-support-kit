@@ -1,0 +1,15 @@
+<html><body>
+<h1>Widget Service Design</h1>
+<h2>Overview</h2>
+<p>The widget service stores widgets and serves them to clients.</p>
+<h2>Limits</h2>
+<table><tbody>
+<tr><th>Name</th><th>Value</th></tr>
+<tr><td>Max widgets</td><td>100</td></tr>
+<tr><td>Retry budget</td><td>3</td></tr>
+</tbody></table>
+<h2>Runtime Flow</h2>
+<pre>flowchart LR
+    Client --&gt; Service
+    Service --&gt; Store</pre>
+</body></html>

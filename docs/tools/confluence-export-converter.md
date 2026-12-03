@@ -100,6 +100,19 @@ recognized as Mermaid.
   escaped as `\|`.
 - Links render as `text (url)`. Links to the page's own anchors (`#id-...`)
   render as their text only.
+- A Miro for Confluence embed becomes `<!-- confluence:miro: boardId="..." -->`,
+  which the [storage renderer](confluence-storage-renderer.md) turns back into
+  an embed. Only the board id is kept; the embed's access token and HTML are
+  never copied. Other app macros are dropped.
+- A link to another Confluence page, as storage format writes it, names the
+  page by space and title. Without a site address it becomes text such as
+  `Label (Confluence page, space KEY, section Anchor)`. With
+  `convert_html_to_markdown(..., page_link_base="https://example.atlassian.net/wiki")`,
+  which the page-tree downloader passes from the page's own site, it becomes
+  `Label (https://example.atlassian.net/wiki/display/KEY/Title, section Anchor)`.
+  That is Confluence's legacy title-based address; it is built from the title
+  and not checked against the site. Pass `page_ids={"KEY/Title": "123"}` to use
+  the exact `/spaces/KEY/pages/123/Title` address for pages you have resolved.
 - Embedded images are saved to the assets folder and linked relatively. Remote
   images stay as Markdown image links and are not downloaded.
 - With a conversion-note profile, a `> NOTE:` line under the title says the
