@@ -216,6 +216,12 @@
       "kind": "deterministic",
       "implementation": "scripts/doc_drift_check.py",
       "human_judgment": "Which documents belong with which changes and whether a warning needs an update."
+    },
+    {
+      "id": "config.pack_check",
+      "kind": "deterministic",
+      "implementation": "scripts/config_pack_check.py",
+      "human_judgment": "What each configuration file should contain and whether a missing parity result matters."
     }
   ]
 }

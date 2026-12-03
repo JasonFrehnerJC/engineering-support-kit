@@ -23,7 +23,8 @@ constraints, or current state.
 - document tools: a Confluence export converter, a Markdown to Confluence
   storage renderer (optional `Markdown` dependency), read-only template heading
   checks and a config-driven template conformance scan, a warning-only
-  task-list style check, a cited-paths check, a doc drift check, a Markdown
+  task-list style check, a cited-paths check, a doc drift check, a config pack
+  check (see [consumer config pack](docs/consumer-config-pack.md)), a Markdown
   rollup builder, a Mermaid ↔ Miro binding helper, and two tools that call a
   user-installed command: a Confluence page-tree downloader (Atlassian CLI) and
   a Mermaid diagram exporter (`mmdc`);

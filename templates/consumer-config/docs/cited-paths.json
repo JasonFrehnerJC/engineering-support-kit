@@ -1,0 +1,6 @@
+{
+  "citation_pattern": "src/[A-Za-z0-9_./-]+\\.(?:py|json)\\b",
+  "default_docs": ["docs/*.md"],
+  "skip_terms": ["deleted", "removed", "legacy"],
+  "skip_marker": "<!-- cited-paths-check: skip -->"
+}

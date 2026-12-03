@@ -2,6 +2,14 @@
 
 ## 0.1.0-dev
 
+- Added a consumer config pack: starter files in `templates/consumer-config/`
+  for each tool that takes a project config (doc drift, cited paths, style,
+  template conformance, branch names, diff buckets, rollup), a
+  `pack.manifest.json` that records each file's tool, what it restores, and how
+  to verify it (plus work retained in the project and known losses), a guide, and
+  `scripts/config_pack_check.py`, which confirms a pack is complete and well
+  formed. The pack keeps project-specific values in the project so the kit stays
+  generic and a project can be rebuilt from its pack alone.
 - Added `examples/confluence-tdd-flow`, a step-by-step live flow for a technical
   design document: `acli` sign-in check, page-tree download, a dummy TDD with
   three Mermaid diagrams and the renderer's directives, binding to an existing

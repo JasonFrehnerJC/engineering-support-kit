@@ -1,0 +1,13 @@
+{
+  "families": [
+    {
+      "id": "plan",
+      "paths": ["docs/*/PLAN.md"],
+      "rules": ["status-marker-format", "mixed-status-marker-styles", "duplicate-section-heading"],
+      "fixability": "manual-review"
+    }
+  ],
+  "default_scan_paths": ["docs/*/PLAN.md"],
+  "status_emojis": "✅🟡🔴🟢⚪",
+  "disallowed_markers": []
+}

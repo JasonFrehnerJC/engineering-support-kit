@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "description": "Index of this project's support-kit configuration. Copy to .engineering-support-kit/pack.manifest.json and edit.",
+  "files": [
+    {
+      "path": "docs/drift.json",
+      "kind": "doc-drift",
+      "restores": "Which changed code needs which owner's docs updated.",
+      "parity": "python3 <kit>/scripts/doc_drift_check.py --project <contract> --config docs/drift.json --worktree"
+    },
+    {
+      "path": "docs/cited-paths.json",
+      "kind": "cited-paths",
+      "restores": "Detect files cited in docs that no longer exist.",
+      "parity": "python3 <kit>/scripts/doc_cited_paths_check.py --config docs/cited-paths.json"
+    },
+    {
+      "path": "docs/style.json",
+      "kind": "doc-style",
+      "restores": "Status-marker and duplicate-heading checks for task-list documents.",
+      "parity": "python3 <kit>/scripts/doc_style_check.py --config docs/style.json"
+    },
+    {
+      "path": "docs/templates.json",
+      "kind": "template-conformance",
+      "restores": "Document-family heading rules against templates.",
+      "parity": "python3 <kit>/scripts/template_conformance_check.py --config docs/templates.json"
+    },
+    {
+      "path": "git/branch-names.json",
+      "kind": "branch-names",
+      "restores": "Allowed branch prefixes.",
+      "parity": "python3 <kit>/scripts/branch_name_check.py --config git/branch-names.json <branch>"
+    },
+    {
+      "path": "git/diff-buckets.json",
+      "kind": "diff-buckets",
+      "restores": "Diff size grouped by this project's categories.",
+      "parity": "python3 <kit>/scripts/diff_scope_summary.py --config git/diff-buckets.json"
+    },
+    {
+      "path": "docs/rollups/rollup.json",
+      "kind": "rollup",
+      "restores": "One shared document built from chosen sections.",
+      "parity": "python3 <kit>/scripts/markdown_rollup.py --config docs/rollups/rollup.json --check"
+    }
+  ],
+  "retained_in_project": [
+    {"item": "example: build and test runners", "note": "Depend on project systems; the kit only records them as contract actions."}
+  ],
+  "known_losses": [
+    {"item": "example: template heading fixer", "note": "Not ported because it writes to files; run it from the source project."}
+  ]
+}

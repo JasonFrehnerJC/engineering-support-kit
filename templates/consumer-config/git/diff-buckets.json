@@ -1,0 +1,8 @@
+{
+  "default": "source",
+  "buckets": [
+    {"name": "tests", "regex": "(^|/)tests?/"},
+    {"name": "docs", "regex": "(^|/)docs/|\\.md$"},
+    {"name": "generated", "regex": "(^|/)(generated|dist|build)/"}
+  ]
+}
